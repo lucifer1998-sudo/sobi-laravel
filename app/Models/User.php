@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Mail\PasswordLinkMail;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\Mail;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
@@ -63,5 +65,15 @@ class User extends Authenticatable implements MustVerifyEmail
         return Attribute::make(
             get: fn (?string $value) => $value ? rtrim(config('app.url'), '/').'/'.ltrim($value, '/') : null,
         );
+    }
+
+    /**
+     * Fortify's forgot-password calls this. The link goes to the website's
+     * set-password page in the language the person was reading, not to a
+     * Laravel page (there are none).
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        Mail::to($this->email)->locale(app()->getLocale())->queue(new PasswordLinkMail($this, $token, PasswordLinkMail::RESET));
     }
 }

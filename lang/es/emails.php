@@ -28,6 +28,25 @@ return [
         'cta' => 'Ver nuestros alojamientos',
     ],
 
+    'welcome' => [
+        'subject' => 'Tu cuenta de Sobi está lista',
+        'heading' => 'Bienvenido a Sobi, :name',
+        'body' => 'Hemos creado una cuenta de Sobi para ti. Elige una contraseña para iniciar sesión.',
+        'expires' => 'El enlace funciona durante 7 días.',
+        'email' => 'Tu correo electrónico',
+        'button' => 'Crear tu contraseña',
+        'footnote' => 'Si no esperabas este correo, puedes ignorarlo o responder para avisarnos.',
+    ],
+
+    'reset_password' => [
+        'subject' => 'Restablece tu contraseña de Sobi',
+        'heading' => 'Restablece tu contraseña',
+        'body' => 'Hemos recibido una solicitud para restablecer la contraseña de tu cuenta de Sobi. Elige una nueva con el botón de abajo.',
+        'expires' => 'El enlace funciona durante 60 minutos.',
+        'button' => 'Elegir una nueva contraseña',
+        'footnote' => 'Si no lo has solicitado, puedes ignorar este correo. Tu contraseña no cambiará.',
+    ],
+
     'bookings' => [
         'reference' => 'Reserva',
         'listing' => 'Alojamiento',
@@ -40,7 +59,7 @@ return [
             'heading' => 'Verifica tu identidad',
             'body' => "Hola {name}:\n\nGracias por reservar {listing}. Antes de confirmar tu estancia necesitamos comprobar la identidad de la persona que ha reservado. Solo lleva un minuto: sube una foto clara de un documento oficial, como el pasaporte o el carné de conducir.\n\nHazlo en las próximas {hours} horas, antes del {deadline}.",
             'cta' => 'Subir mi documento',
-            'footnote' => 'Si no recibimos tu documento antes del :deadline, la reserva se cancela y se reembolsa, menos la tarifa no reembolsable de la política de cancelación.',
+            'footnote' => 'Si no recibimos tu documento antes del :deadline, la reserva se cancela y se reembolsa, menos la tarifa no reembolsable de la política de cancelación y las comisiones de procesamiento de la tarjeta.',
         ],
 
         'lapsed' => [
@@ -48,7 +67,7 @@ return [
             'badge' => 'Reserva cancelada',
             'heading' => 'Tu reserva se ha cancelado',
             'body' => 'No recibimos tu documento dentro del plazo de verificación, así que la reserva se ha cancelado y las fechas han quedado libres.',
-            'refund' => 'Te reembolsaremos :amount en tu tarjeta, que es lo que pagaste menos la tarifa no reembolsable de la política de cancelación. Puede tardar unos días en aparecer.',
+            'refund' => 'Te reembolsaremos :amount en tu tarjeta, que es lo que pagaste menos la tarifa no reembolsable de la política de cancelación y las comisiones de procesamiento de la tarjeta. Puede tardar unos días en aparecer.',
         ],
 
         'payment_failed' => [

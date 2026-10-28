@@ -3,11 +3,14 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Mail\PasswordLinkMail;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -77,7 +80,8 @@ class UsersController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'phone' => ['nullable', 'string', 'max:30', Rule::unique('users', 'phone')],
-            'password' => ['required', 'string', 'min:8', 'confirmed'], // expects password_confirmation
+            // Usually left out: the welcome email lets them choose their own.
+            'password' => ['nullable', 'string', 'min:8', 'confirmed'],
             'roles' => ['sometimes', 'array'],
             'roles.*' => ['string', 'exists:roles,name'],
             'avatar' => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:5120'], // 5MB max
@@ -88,12 +92,14 @@ class UsersController extends Controller
             $this->ensureOwner('Only an owner can give someone a role.');
         }
 
-        return DB::transaction(function () use ($validated, $request) {
+        $user = DB::transaction(function () use ($validated, $request) {
             $user = new User;
             $user->name = $validated['name'];
             $user->email = $validated['email'];
             $user->phone = $validated['phone'] ?? null;
-            $user->password = Hash::make($validated['password']);
+            $user->password = Hash::make($validated['password'] ?? Str::random(40));
+            // Staff typed the address in, so there is nothing for the person to confirm.
+            $user->email_verified_at = now();
 
             // Handle avatar upload
             if ($request->hasFile('avatar')) {
@@ -110,8 +116,30 @@ class UsersController extends Controller
                 $user->syncRoles($validated['roles']);
             }
 
-            return response()->json($user->load('roles'), 201);
+            return $user;
         });
+
+        $this->sendWelcomeEmail($user);
+
+        return response()->json($user->load('roles'), 201);
+    }
+
+    /**
+     * Sends the welcome email again with a fresh set-password link, e.g. when
+     * the first one expired. The old link stops working.
+     */
+    public function resendWelcome(string $id)
+    {
+        $user = User::findOrFail($id);
+        $this->sendWelcomeEmail($user);
+
+        return response()->json(['message' => "We emailed {$user->email} a new link to set their password."]);
+    }
+
+    private function sendWelcomeEmail(User $user): void
+    {
+        $token = Password::broker('welcome')->createToken($user);
+        Mail::to($user->email)->queue(new PasswordLinkMail($user, $token, PasswordLinkMail::WELCOME));
     }
 
     /**

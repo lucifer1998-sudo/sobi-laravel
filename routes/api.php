@@ -43,6 +43,7 @@ Route::post('/properties/{id}/quote', [PropertiesController::class, 'quote'])->m
 
 // Public forms post enquiries here.
 Route::post('/leads', [LeadsController::class, 'store']);
+Route::post('/set-password', [\App\Http\Controllers\Api\SetPasswordController::class, 'store'])->middleware('throttle:10,1');
 
 // The rental application wizard is a guest flow, so these three are open.
 // The receipt is addressed by the random application_id, never the row id, and
@@ -71,6 +72,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::resource('users', UsersController::class);
         // Add POST route for updates to handle file uploads
         Route::post('users/{id}', [UsersController::class, 'update'])->where('id', '[0-9]+');
+        Route::post('users/{id}/welcome-email', [UsersController::class, 'resendWelcome'])->where('id', '[0-9]+')->middleware('throttle:10,1');
         Route::get('roles', [RolesController::class, 'index']);
     });
 

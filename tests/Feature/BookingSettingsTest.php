@@ -193,6 +193,17 @@ class BookingSettingsTest extends TestCase
         $this->assertSame(20000, PropertyBookingSettings::for($setByHand)->cleaning_fee);
     }
 
+    public function test_the_import_command_skips_listings_gone_from_hospitable(): void
+    {
+        $this->fakeHospitablePricing();
+        $removed = Property::factory()->create(['hospitable_status' => 'removed']);
+
+        $this->artisan('hospitable:import-settings')->assertSuccessful();
+
+        $this->assertFalse(PropertyBookingSettings::where('property_id', $removed->id)->exists());
+        $this->assertTrue(PropertyBookingSettings::where('property_id', $this->property->id)->exists());
+    }
+
     public function test_a_per_pet_fee_is_copied_as_per_pet(): void
     {
         $this->fakeHospitablePricing(['pet_fee' => [

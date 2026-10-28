@@ -97,6 +97,16 @@ return [
             'expire' => 60,
             'throttle' => 60,
         ],
+
+        // The set-password link in the welcome email for users staff create.
+        // It may sit in an inbox for a while, so it lasts a week, and has its
+        // own table so a forgot-password token can't be used here.
+        'welcome' => [
+            'provider' => 'users',
+            'table' => 'welcome_tokens',
+            'expire' => 60 * 24 * 7,
+            'throttle' => 0,
+        ],
     ],
 
     /*

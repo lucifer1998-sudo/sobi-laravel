@@ -28,7 +28,8 @@ class ImportSettingsFromHospitable extends Command
     {
         $properties = $this->option('property')
             ? Property::whereKey($this->option('property'))->get()
-            : Property::orderBy('name')->get();
+            // Listings flagged removed by hospitable:sync-properties are gone from Hospitable.
+            : Property::where('hospitable_status', 'active')->orderBy('name')->get();
 
         foreach ($properties as $property) {
             $settings = PropertyBookingSettings::for($property);
