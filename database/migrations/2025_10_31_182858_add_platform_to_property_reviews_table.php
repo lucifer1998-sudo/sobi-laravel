@@ -11,6 +11,12 @@ return new class extends Migration
      */
     public function up(): void
     {
+        // The create migration was later edited to include this column, so a
+        // fresh database already has it. Databases that ran both are unaffected.
+        if (Schema::hasColumn('property_reviews', 'platform')) {
+            return;
+        }
+
         Schema::table('property_reviews', function (Blueprint $table) {
             $table->string('platform', 50)->nullable()->after('reviewed_at');
         });

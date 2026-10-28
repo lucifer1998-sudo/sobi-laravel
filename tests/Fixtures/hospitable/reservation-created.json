@@ -1,0 +1,28 @@
+{
+  "id": "01GTKD6ZYFVQMR0RWP4HBBHNZC",
+  "action": "reservation.created",
+  "triggers": [],
+  "created": "2026-10-06T09:35:24Z",
+  "version": "1.0",
+  "data": {
+    "id": "6f58fd0a-a9cb-3746-9219-384a156ff7bb",
+    "code": "HMTEST1234",
+    "platform": "airbnb",
+    "platform_id": "HMTEST1234",
+    "arrival_date": "2026-10-12T00:00:00-04:00",
+    "departure_date": "2026-10-15T00:00:00-04:00",
+    "nights": 3,
+    "reservation_status": {
+      "current": { "category": "accepted", "sub_category": null },
+      "history": []
+    },
+    "guests": { "total": 3, "adult_count": 2, "child_count": 1, "infant_count": 0, "pet_count": 0 },
+    "guest": {
+      "first_name": "Test",
+      "last_name": "Guest",
+      "email": "guest@example.com",
+      "phone_numbers": ["+15555550123"]
+    },
+    "properties": [ { "id": "PROPERTY_ID", "name": "Test property" } ]
+  }
+}

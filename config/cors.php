@@ -19,9 +19,16 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['*'],
+    // Cookies are sent with every request (supports_credentials), so only the
+    // site itself may call the API: production, and FRONTEND_URL for local
+    // and staging copies.
+    'allowed_origins' => array_values(array_unique(array_filter([
+        'https://sobirentals.com',
+        'https://www.sobirentals.com',
+        env('FRONTEND_URL'),
+    ]))),
 
-    'allowed_origins_patterns' => ['https://sobirentals.com','https://www.sobirentals.com'],
+    'allowed_origins_patterns' => [],
 
     'allowed_headers' => ['*'],
 

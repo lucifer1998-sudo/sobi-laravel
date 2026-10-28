@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Mail\NewRentalApplication;
+use App\Models\Booking;
 use App\Models\RentalApplication;
 use App\Models\RentalApplicationDocument;
 use Illuminate\Http\JsonResponse;
@@ -43,23 +44,49 @@ class RentalApplicationsController extends Controller
     {
         $validated = $request->validate($this->rules());
 
-        $application = new RentalApplication($this->applicationAttributes($validated));
-        $application->application_id = $this->generateApplicationId();
-        $application->signature_path = $this->storeSignature(
-            $validated['signature'],
-            $application->application_id
-        );
-        $application->save();
+        return $this->createApplication($validated);
+    }
 
-        $this->saveHousehold($application, $validated);
-
-        $this->notifyAdmin($application);
+    /**
+     * What the wizard needs to fill itself in when the guest arrives from the
+     * link on their long stay. Reached with a signed link only.
+     */
+    public function showForBooking(string $reference): JsonResponse
+    {
+        $booking = $this->bookingTakingApplications($reference);
+        [$firstName, $lastName] = array_pad(explode(' ', (string) $booking->guest_name, 2), 2, '');
 
         return response()->json([
-            'message' => __('messages.application_received'),
-            'application_id' => $application->application_id,
-            'document_upload_url' => $this->documentUploadUrl($application),
-        ], 201);
+            'reference' => $booking->reference,
+            'first_name' => $firstName,
+            'last_name' => $lastName,
+            'email' => $booking->guest_email,
+            'phone' => $booking->guest_phone,
+            'property_id' => $booking->property_id,
+            'property_name' => $booking->property?->name,
+            'check_in' => $booking->check_in->toDateString(),
+            'check_out' => $booking->check_out->toDateString(),
+            'already_sent' => $booking->rentalApplications()->exists(),
+        ]);
+    }
+
+    /**
+     * The application for a long stay. Same form as the public one, but the
+     * listing is the booked one whatever the browser sends.
+     */
+    public function storeForBooking(Request $request, string $reference): JsonResponse
+    {
+        $booking = $this->bookingTakingApplications($reference);
+
+        $rules = $this->rules();
+        // The booked listing may be unlisted later on, and it is set below anyway.
+        unset($rules['property_id']);
+
+        $validated = $request->validate($rules);
+        $validated['property_id'] = $booking->property_id;
+        $validated['apartment'] = $booking->property?->name ?? $validated['apartment'];
+
+        return $this->createApplication($validated, $booking);
     }
 
     /**
@@ -146,7 +173,7 @@ class RentalApplicationsController extends Controller
         $application->load(['kids', 'pets', 'incomeSources']);
 
         if ($this->canViewApplications()) {
-            $application->load('documents');
+            $application->load(['documents', 'booking:id,reference,status,check_in,check_out']);
             $application->setAttribute('document_upload_url', $this->documentUploadUrl($application));
         }
 
@@ -213,6 +240,43 @@ class RentalApplicationsController extends Controller
         $application = $this->findApplication($applicationId);
 
         return Storage::disk(self::DISK)->response($application->signature_path);
+    }
+
+    protected function createApplication(array $validated, ?Booking $booking = null): JsonResponse
+    {
+        $application = new RentalApplication($this->applicationAttributes($validated));
+        $application->application_id = $this->generateApplicationId();
+        $application->booking_id = $booking?->id;
+        $application->signature_path = $this->storeSignature(
+            $validated['signature'],
+            $application->application_id
+        );
+        $application->save();
+
+        $this->saveHousehold($application, $validated);
+
+        $this->notifyAdmin($application);
+
+        return response()->json([
+            'message' => __('messages.application_received'),
+            'application_id' => $application->application_id,
+            'document_upload_url' => $this->documentUploadUrl($application),
+        ], 201);
+    }
+
+    /**
+     * A long stay the guest can still send an application for. Once the
+     * booking is cancelled or has lapsed, the link stops working.
+     */
+    protected function bookingTakingApplications(string $reference): Booking
+    {
+        $booking = Booking::with('property:id,name')->where('reference', $reference)->firstOrFail();
+
+        if (! $booking->needsRentalApplication() || ! in_array($booking->status, Booking::HOLDING_STATUSES, true)) {
+            abort(410, __('messages.application_link_closed'));
+        }
+
+        return $booking;
     }
 
     protected function rules(): array

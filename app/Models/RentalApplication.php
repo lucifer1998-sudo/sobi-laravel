@@ -43,7 +43,7 @@ class RentalApplication extends Model
      * anyone holding the link, and a sequential id would tell them how many
      * applications exist. Everything addresses an application by application_id.
      */
-    protected $hidden = ['id', 'signature_path'];
+    protected $hidden = ['id', 'signature_path', 'booking_id'];
 
     protected $appends = ['full_name'];
 
@@ -54,6 +54,15 @@ class RentalApplication extends Model
     public function property(): BelongsTo
     {
         return $this->belongsTo(Property::class);
+    }
+
+    /**
+     * The long stay this application was sent for, when it came from the
+     * link in a booking rather than the public wizard.
+     */
+    public function booking(): BelongsTo
+    {
+        return $this->belongsTo(Booking::class);
     }
 
     public function kids(): HasMany

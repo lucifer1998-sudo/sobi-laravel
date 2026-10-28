@@ -28,4 +28,7 @@ return [
     'unknown_locale' => 'Nous ne publions pas dans cette langue.',
     'translation_saved' => 'Traduction enregistrée.',
 
+    'verification_closed' => "Cette réservation n'a plus besoin de documents.",
+    'application_link_closed' => "Cette réservation n'accepte plus de dossier de location.",
+
 ];

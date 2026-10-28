@@ -7,9 +7,12 @@ use App\Models\Amenity;
 use App\Models\Property;
 use App\Models\PropertyImage;
 use App\Models\PropertyTranslation;
+use App\Services\Availability;
+use App\Services\Quote;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -204,6 +207,92 @@ class PropertiesController extends Controller
     }
 
     /**
+     * Which nights can be booked, for the date pickers on the listing page and
+     * at checkout. With check_in and check_out it also says whether that exact
+     * stay works, and why not (minimum stay, closed for check-in and so on).
+     */
+    public function availability(Request $request, string $id, Availability $availability): JsonResponse
+    {
+        $property = Property::findOrFail($id);
+
+        if (! $property->listed && ! $this->canPreviewUnlisted($property)) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'from' => 'nullable|date_format:Y-m-d',
+            'to' => 'nullable|date_format:Y-m-d|after:from',
+            'check_in' => 'nullable|date_format:Y-m-d',
+            'check_out' => 'nullable|date_format:Y-m-d|required_with:check_in|after:check_in',
+        ]);
+
+        $from = isset($validated['from']) ? Carbon::parse($validated['from']) : today();
+        $to = isset($validated['to']) ? Carbon::parse($validated['to']) : today()->addDays(365);
+
+        // A little over a year is all the pickers ever show.
+        if ($from->diffInDays($to) > 400) {
+            $to = $from->copy()->addDays(400);
+        }
+
+        $days = $availability->days($property, $from, $to);
+
+        $fromPrice = null;
+        foreach ($days as $day) {
+            if ($day['available'] && $day['price'] !== null && ($fromPrice === null || $day['price'] < $fromPrice)) {
+                $fromPrice = $day['price'];
+            }
+        }
+
+        $stay = null;
+        if (isset($validated['check_in'])) {
+            $stay = $availability->check($property, Carbon::parse($validated['check_in']), Carbon::parse($validated['check_out']));
+        }
+
+        return response()->json([
+            'currency' => $property->currency ?: 'USD',
+            'from_price' => $fromPrice,
+            'days' => $days,
+            'stay' => $stay,
+        ]);
+    }
+
+    /**
+     * The price of a stay: nightly prices from Hospitable, the listing's fees,
+     * an optional Stripe promotion code, and when each payment is due.
+     */
+    public function quote(Request $request, string $id, Quote $quote): JsonResponse
+    {
+        $property = Property::findOrFail($id);
+
+        if (! $property->listed && ! $this->canPreviewUnlisted($property)) {
+            abort(404);
+        }
+
+        $validated = $request->validate([
+            'check_in' => 'required|date_format:Y-m-d',
+            'check_out' => 'required|date_format:Y-m-d|after:check_in',
+            'adults' => 'required|integer|min:1|max:50',
+            'children' => 'nullable|integer|min:0|max:50',
+            'infants' => 'nullable|integer|min:0|max:20',
+            'pets' => 'nullable|integer|min:0|max:10',
+            'discount_code' => 'nullable|string|max:64',
+        ]);
+
+        return response()->json($quote->for(
+            $property,
+            Carbon::parse($validated['check_in']),
+            Carbon::parse($validated['check_out']),
+            [
+                'adults' => (int) $validated['adults'],
+                'children' => (int) ($validated['children'] ?? 0),
+                'infants' => (int) ($validated['infants'] ?? 0),
+                'pets' => (int) ($validated['pets'] ?? 0),
+            ],
+            $validated['discount_code'] ?? null,
+        ));
+    }
+
+    /**
      * Owners and staff may preview any unlisted property; a host may preview
      * only the ones assigned to them.
      */
@@ -300,6 +389,10 @@ class PropertiesController extends Controller
             'id' => $property->id,
             'name' => $property->name,
             'listed' => (bool) $property->listed,
+            // Admin badges: a fresh import still needs reviewing, and removed or
+            // merged properties are gone from Hospitable.
+            'hospitable_status' => $property->hospitable_status,
+            'new_from_hospitable' => $property->hospitable_imported_at !== null,
             // Composed here rather than in the browser, so a house number the
             // property is set to hide never reaches the public payload at all.
             'address_line' => $property->publicAddressLine(),

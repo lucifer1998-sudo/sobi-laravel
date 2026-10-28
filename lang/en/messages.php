@@ -28,4 +28,7 @@ return [
     'unknown_locale' => 'That language is not one we publish in.',
     'translation_saved' => 'Translation saved.',
 
+    'verification_closed' => "This booking doesn't need any more documents.",
+    'application_link_closed' => "This booking doesn't take a rental application any more.",
+
 ];

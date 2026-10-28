@@ -2,7 +2,20 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
+
+Schedule::command('hospitable:check-token')->dailyAt('08:00');
+Schedule::command('hospitable:sync-calendar')->everyThirtyMinutes()->withoutOverlapping();
+Schedule::command('hospitable:sync-reservations')->hourly()->withoutOverlapping();
+Schedule::command('hospitable:sync-taxes')->dailyAt('03:00')->withoutOverlapping();
+
+// Works the queue (webhooks and other background jobs) from cron alone, so
+// no long-running worker has to be kept alive on the server.
+Schedule::command('queue:work --stop-when-empty --max-time=50')->everyMinute()->withoutOverlapping();
+Schedule::command('bookings:expire-abandoned')->everyFiveMinutes()->withoutOverlapping();
+Schedule::command('bookings:expire-unverified')->everyFifteenMinutes()->withoutOverlapping();
+Schedule::command('bookings:charge-due')->dailyAt('10:00')->withoutOverlapping();

@@ -229,6 +229,7 @@ return [
         'password' => 'contraseña',
         'password_confirmation' => 'confirmación de la contraseña',
         'phone' => 'teléfono',
+        'avatar' => 'foto de perfil',
         'photo' => 'foto',
         'portfolio' => 'portafolio',
         'postal_code' => 'código postal',

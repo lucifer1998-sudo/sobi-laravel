@@ -28,4 +28,35 @@ return [
         'cta' => 'Ver nuestros alojamientos',
     ],
 
+    'bookings' => [
+        'reference' => 'Reserva',
+        'listing' => 'Alojamiento',
+        'dates' => 'Fechas',
+        'reply_for_help' => '¿Tienes preguntas? Responde a este correo.',
+
+        'verification' => [
+            'subject' => 'Verifica tu identidad para la reserva {reference}',
+            'badge' => 'Un paso más',
+            'heading' => 'Verifica tu identidad',
+            'body' => "Hola {name}:\n\nGracias por reservar {listing}. Antes de confirmar tu estancia necesitamos comprobar la identidad de la persona que ha reservado. Solo lleva un minuto: sube una foto clara de un documento oficial, como el pasaporte o el carné de conducir.\n\nHazlo en las próximas {hours} horas, antes del {deadline}.",
+            'cta' => 'Subir mi documento',
+            'footnote' => 'Si no recibimos tu documento antes del :deadline, la reserva se cancela y se reembolsa, menos la tarifa no reembolsable de la política de cancelación.',
+        ],
+
+        'lapsed' => [
+            'subject' => 'La reserva :reference se ha cancelado',
+            'badge' => 'Reserva cancelada',
+            'heading' => 'Tu reserva se ha cancelado',
+            'body' => 'No recibimos tu documento dentro del plazo de verificación, así que la reserva se ha cancelado y las fechas han quedado libres.',
+            'refund' => 'Te reembolsaremos :amount en tu tarjeta, que es lo que pagaste menos la tarifa no reembolsable de la política de cancelación. Puede tardar unos días en aparecer.',
+        ],
+
+        'payment_failed' => [
+            'subject' => 'Un pago de la reserva :reference no se ha completado',
+            'badge' => 'Problema con el pago',
+            'heading' => 'No pudimos cobrar un pago programado',
+            'body' => 'Tu banco ha rechazado el pago programado de :amount de tu estancia. Responde a este correo y lo resolvemos contigo.',
+        ],
+    ],
+
 ];

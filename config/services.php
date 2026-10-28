@@ -38,6 +38,19 @@ return [
     'hospitable' => [
         'api_url' => env('HOSPITABLE_API_URL'),
         'api_key' => env('HOSPITABLE_API_KEY'),
+        // For a host account this is the primary user's email, base64 encoded.
+        'webhook_secret' => env('HOSPITABLE_WEBHOOK_SECRET'),
+        // Nothing is ever written to Hospitable unless writes are switched on
+        // AND the property is on this comma-separated allowlist. Both stay
+        // off/empty until the user approves a test property.
+        'writes_enabled' => (bool) env('HOSPITABLE_WRITES_ENABLED', false),
+        'write_property_ids' => array_filter(array_map('trim', explode(',', (string) env('HOSPITABLE_WRITE_PROPERTY_IDS', '')))),
+    ],
+
+    'stripe' => [
+        'key' => env('STRIPE_KEY'),
+        'secret' => env('STRIPE_SECRET'),
+        'webhook_secret' => env('STRIPE_WEBHOOK_SECRET'),
     ],
 
     'dropbox_sign' => [

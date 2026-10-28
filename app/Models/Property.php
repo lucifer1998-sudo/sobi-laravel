@@ -75,6 +75,9 @@ class Property extends Model
         'capacity_bathrooms',
         'min_rent_age',
         'host_user_id',
+        'hospitable_status',
+        'hospitable_imported_at',
+        'hospitable_seen_at',
     ];
 
     /**
@@ -86,6 +89,8 @@ class Property extends Model
     {
         return [
             'listed' => 'boolean',
+            'hospitable_imported_at' => 'datetime',
+            'hospitable_seen_at' => 'datetime',
             'calendar_restricted' => 'boolean',
             'show_street_number' => 'boolean',
             'latitude' => 'double',
@@ -152,6 +157,14 @@ class Property extends Model
     }
 
     /**
+     * Taxes on direct bookings, from Hospitable.
+     */
+    public function taxes(): HasMany
+    {
+        return $this->hasMany(PropertyTax::class, 'property_id');
+    }
+
+    /**
      * Get the property amenities (pivot).
      */
     public function propertyAmenities(): HasMany
@@ -210,6 +223,25 @@ class Property extends Model
     }
 
     /**
+     * The listings a stay here also closes, following Hospitable's parent and
+     * child setup: a whole house and the units inside it. A stay on the house
+     * closes every unit, and a stay on a unit closes the house. Units don't
+     * close each other, and blocks never spread.
+     *
+     * @return array<int, string>
+     */
+    public function linkedPropertyIds(): array
+    {
+        $ids = static::where('parent_id', $this->id)->pluck('id')->all();
+
+        if ($this->parent_id) {
+            $ids[] = $this->parent_id;
+        }
+
+        return $ids;
+    }
+
+    /**
      * Get the room details for the property.
      */
     public function roomDetails(): HasMany
@@ -224,5 +256,32 @@ class Property extends Model
     public function translations(): HasMany
     {
         return $this->hasMany(PropertyTranslation::class, 'property_id');
+    }
+
+    public function bookings(): HasMany
+    {
+        return $this->hasMany(Booking::class, 'property_id');
+    }
+
+    public function blockedDates(): HasMany
+    {
+        return $this->hasMany(BlockedDate::class, 'property_id');
+    }
+
+    /**
+     * The nightly prices, minimum stays and availability copied from Hospitable.
+     */
+    public function calendarDays(): HasMany
+    {
+        return $this->hasMany(CalendarDay::class, 'property_id');
+    }
+
+    /**
+     * Sobi's fees, acceptance mode and payment terms. Use
+     * PropertyBookingSettings::for() to get defaults when there is no row.
+     */
+    public function bookingSettings(): HasOne
+    {
+        return $this->hasOne(PropertyBookingSettings::class, 'property_id');
     }
 }

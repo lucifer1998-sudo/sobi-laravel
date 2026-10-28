@@ -14,6 +14,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->statefulApi();
+        $middleware->alias(['role.any' => \App\Http\Middleware\EnsureUserHasRole::class]);
 
         // The web group matters too: login, logout, register and the email
         // verification routes sit outside /api and still return copy people read.

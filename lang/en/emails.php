@@ -28,4 +28,35 @@ return [
         'cta' => 'Browse our stays',
     ],
 
+    'bookings' => [
+        'reference' => 'Booking',
+        'listing' => 'Place',
+        'dates' => 'Dates',
+        'reply_for_help' => 'Questions? Just reply to this email.',
+
+        'verification' => [
+            'subject' => 'Please verify your ID for booking {reference}',
+            'badge' => 'One more step',
+            'heading' => 'Verify your ID',
+            'body' => "Hi {name},\n\nThanks for booking {listing}. Before your stay is confirmed, we need to check the ID of the person who booked. It only takes a minute: upload a clear photo of a government-issued ID, such as a passport or driver's licence.\n\nPlease do this within {hours} hours, by {deadline}.",
+            'cta' => 'Upload my ID',
+            'footnote' => 'If we don\'t receive your ID by :deadline, the booking is cancelled and refunded, minus the non-refundable fee in the cancellation policy.',
+        ],
+
+        'lapsed' => [
+            'subject' => 'Booking :reference has been cancelled',
+            'badge' => 'Booking cancelled',
+            'heading' => 'Your booking has been cancelled',
+            'body' => 'We didn\'t receive your ID within the verification window, so the booking has been cancelled and the dates released.',
+            'refund' => 'We will refund :amount to your card, which is what you paid minus the non-refundable fee in the cancellation policy. It can take a few days to appear.',
+        ],
+
+        'payment_failed' => [
+            'subject' => 'A payment for booking :reference didn\'t go through',
+            'badge' => 'Payment problem',
+            'heading' => 'We couldn\'t take a scheduled payment',
+            'body' => 'The scheduled payment of :amount for your stay was declined by your bank. Please reply to this email and we\'ll sort it out with you.',
+        ],
+    ],
+
 ];

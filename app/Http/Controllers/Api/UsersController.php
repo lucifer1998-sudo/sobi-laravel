@@ -6,11 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class UsersController extends Controller
 {
@@ -21,8 +21,7 @@ class UsersController extends Controller
     {
         $users = User::with('roles');
 
-        
-        if ($request->has('search') && !empty($request->search)) {
+        if ($request->has('search') && ! empty($request->search)) {
             $searchTerm = $request->search;
             $users->where(function ($query) use ($searchTerm) {
                 $query->where('name', 'LIKE', "%{$searchTerm}%")
@@ -34,9 +33,9 @@ class UsersController extends Controller
         if ($request->has('sort_by') && $request->has('sort_order')) {
             $sortBy = $request->sort_by;
             $sortOrder = $request->sort_order;
-            
+
             $sortOrder = in_array($sortOrder, ['asc', 'desc']) ? $sortOrder : 'asc';
-            
+
             switch ($sortBy) {
                 case 'name':
                 case 'email':
@@ -54,9 +53,10 @@ class UsersController extends Controller
 
         $perPage = $request->get('per_page', env('PAGINATION_LIMIT', 10));
         $perPage = min($perPage, 100);
-        
+
         $users = $users->paginate($perPage);
         sleep(1);
+
         return response()->json($users);
     }
 
@@ -76,33 +76,38 @@ class UsersController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
-            'phone' => ['nullable', 'string', 'max:30'],
+            'phone' => ['nullable', 'string', 'max:30', Rule::unique('users', 'phone')],
             'password' => ['required', 'string', 'min:8', 'confirmed'], // expects password_confirmation
             'roles' => ['sometimes', 'array'],
-            'avatar' => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:5120'] // 5MB max
+            'roles.*' => ['string', 'exists:roles,name'],
+            'avatar' => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:5120'], // 5MB max
         ]);
 
+        $requestedRoles = $validated['roles'] ?? [];
+        if (array_diff($requestedRoles, ['user']) !== []) {
+            $this->ensureOwner('Only an owner can give someone a role.');
+        }
+
         return DB::transaction(function () use ($validated, $request) {
-            $user = new User();
+            $user = new User;
             $user->name = $validated['name'];
             $user->email = $validated['email'];
             $user->phone = $validated['phone'] ?? null;
             $user->password = Hash::make($validated['password']);
-            
+
             // Handle avatar upload
             if ($request->hasFile('avatar')) {
                 $file = $request->file('avatar');
-                $filename = Str::uuid() . '.' . $file->getClientOriginalExtension();
+                $filename = Str::uuid().'.'.$file->getClientOriginalExtension();
                 $path = $file->storeAs('users/avatars', $filename, 'public');
                 $user->avatar_url = Storage::url($path);
             }
-            
+
             $user->save();
 
             // Optional: assign/sync roles if provided as role IDs
-            if ($request->filled('roles') && is_array($request->roles)) {
-                // assumes a belongsToMany relationship: $user->roles()
-                $user->syncRoles($request->roles);
+            if (! empty($validated['roles'])) {
+                $user->syncRoles($validated['roles']);
             }
 
             return response()->json($user->load('roles'), 201);
@@ -115,6 +120,7 @@ class UsersController extends Controller
     public function show(string $id)
     {
         $user = User::find($id)->load('roles');
+
         return response()->json($user);
     }
 
@@ -124,6 +130,7 @@ class UsersController extends Controller
     public function edit(string $id)
     {
         $user = User::find($id)->load('roles');
+
         return response()->json($user);
     }
 
@@ -134,16 +141,38 @@ class UsersController extends Controller
     {
         $user = User::findOrFail($id);
 
+        if ($user->hasRole('owner')) {
+            $this->ensureOwner("Only an owner can change an owner's account.");
+        }
+
         $validated = $request->validate([
             'name' => ['sometimes', 'required', 'string', 'max:255'],
             'email' => ['sometimes', 'required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
-            'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
+            'phone' => ['sometimes', 'nullable', 'string', 'max:30', Rule::unique('users', 'phone')->ignore($user->id)],
             'password' => ['sometimes', 'nullable', 'string', 'min:8', 'confirmed'], // if provided, expects password_confirmation
             'roles' => ['sometimes', 'array'],
-            'avatar' => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:5120'] // 5MB max
+            'roles.*' => ['string', 'exists:roles,name'],
+            'avatar' => ['nullable', 'image', 'mimes:jpeg,jpg,png,gif,webp', 'max:5120'], // 5MB max
         ]);
 
-        return DB::transaction(function () use ($validated, $request, $user) {
+        // The form sends the user's roles on every save, changed or not, so
+        // only an actual change needs an owner.
+        $rolesChanged = false;
+        if (array_key_exists('roles', $validated)) {
+            $requestedRoles = collect($validated['roles'])->sort()->values()->all();
+            $currentRoles = $user->getRoleNames()->sort()->values()->all();
+            $rolesChanged = $requestedRoles !== $currentRoles;
+        }
+
+        if ($rolesChanged) {
+            $this->ensureOwner("Only an owner can change someone's roles.");
+
+            if ($user->hasRole('owner') && ! in_array('owner', $validated['roles'], true)) {
+                $this->ensureNotLastOwner($user);
+            }
+        }
+
+        return DB::transaction(function () use ($validated, $request, $user, $rolesChanged) {
             if (array_key_exists('name', $validated)) {
                 $user->name = $validated['name'];
             }
@@ -153,7 +182,7 @@ class UsersController extends Controller
             if (array_key_exists('phone', $validated)) {
                 $user->phone = $validated['phone'];
             }
-            if (!empty($validated['password'])) {
+            if (! empty($validated['password'])) {
                 $user->password = Hash::make($validated['password']);
             }
 
@@ -167,17 +196,17 @@ class UsersController extends Controller
                         Storage::disk('public')->delete($oldPath);
                     }
                 }
-                
+
                 $file = $request->file('avatar');
-                $filename = Str::uuid() . '.' . $file->getClientOriginalExtension();
+                $filename = Str::uuid().'.'.$file->getClientOriginalExtension();
                 $path = $file->storeAs('users/avatars', $filename, 'public');
                 $user->avatar_url = Storage::url($path);
             }
 
             $user->save();
 
-            if ($request->has('roles') && is_array($request->roles)) {
-                $user->syncRoles($request->roles);
+            if ($rolesChanged) {
+                $user->syncRoles($validated['roles']);
             }
 
             return response()->json($user->load('roles'));
@@ -191,25 +220,59 @@ class UsersController extends Controller
     {
         $user = User::findOrFail($id);
 
+        if ($user->id === Auth::id()) {
+            abort(422, 'You cannot delete your own account here.');
+        }
+
+        if ($user->hasRole('owner')) {
+            $this->ensureOwner('Only an owner can delete an owner.');
+            $this->ensureNotLastOwner($user);
+        }
+
         try {
             $user->delete();
+
             return response()->json(['message' => 'User deleted successfully.'], 200);
         } catch (\Exception $e) {
             return response()->json(['message' => 'Failed to delete user.', 'error' => $e->getMessage()], 500);
         }
     }
-    
+
+    /**
+     * Granting roles decides who reaches the backoffice, so it is kept to
+     * owners. Staff manage ordinary accounts.
+     */
+    private function ensureOwner(string $message): void
+    {
+        if (! Auth::user()?->hasRole('owner')) {
+            abort(403, $message);
+        }
+    }
+
+    /**
+     * Someone always has to be able to grant roles.
+     */
+    private function ensureNotLastOwner(User $user): void
+    {
+        if (User::role('owner')->whereKeyNot($user->id)->doesntExist()) {
+            abort(422, 'This is the only owner. Make someone else an owner first.');
+        }
+    }
+
     /**
      * Get logged in user information
      *
      * @return void
      */
-    public function getAuthUser(){
+    public function getAuthUser()
+    {
         return response()->json(Auth::user()->load('roles'));
     }
 
-    public function getHostsList(){
+    public function getHostsList()
+    {
         $agents = User::role('host')->select('*')->get();
+
         return response()->json($agents);
     }
 }
