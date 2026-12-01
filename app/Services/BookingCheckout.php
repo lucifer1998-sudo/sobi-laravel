@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Jobs\CreateHospitableReservation;
+use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\Property;
@@ -11,6 +12,7 @@ use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -22,8 +24,10 @@ use Illuminate\Validation\ValidationException;
  *     "awaiting_payment", and raise a Stripe invoice for the first payment.
  *  2. The browser confirms that invoice's payment with Stripe (3D Secure if
  *     the bank asks).
- *  3. confirm(): ask Stripe whether the invoice is paid. If it is, the
- *     booking is reserved (or waits for review) and goes to Hospitable.
+ *  3. confirm(): ask Stripe whether the invoice is paid. If it is, a short
+ *     stay is reserved (or waits for review) and goes to Hospitable; a long
+ *     stay (30+ nights, only its application fee charged) becomes an
+ *     application, see App\Services\CandidatePayment.
  *     The Stripe webhook calls confirm() too, in case the browser never comes back.
  */
 class BookingCheckout
@@ -59,6 +63,7 @@ class BookingCheckout
         if (! $this->stripe->ownsCard($user, $data['payment_method_id'])) {
             throw ValidationException::withMessages(['payment_method_id' => ['That card could not be used. Please add it again.']]);
         }
+        $methodType = $this->stripe->paymentMethodType($data['payment_method_id']);
 
         // A guest trying again after a declined card would otherwise collide
         // with their own unpaid attempt, which still holds the dates.
@@ -70,7 +75,7 @@ class BookingCheckout
             $this->release($attempt);
         }
 
-        $booking = DB::transaction(function () use ($user, $property, $checkIn, $checkOut, $guests, $data) {
+        $booking = DB::transaction(function () use ($user, $property, $checkIn, $checkOut, $guests, $data, $methodType) {
             // One checkout per listing at a time, so two guests can't both be
             // told the same nights are free. The parent or child listings are
             // locked too, since a stay on one closes the others. Always in id
@@ -87,6 +92,12 @@ class BookingCheckout
 
             if (! empty($data['discount_code']) && $quote['discount_error']) {
                 throw ValidationException::withMessages(['discount_code' => [$quote['discount_error']]]);
+            }
+
+            // A bank account (ACH) only where the listing takes it, and never
+            // for a long stay's application fee, which is card only.
+            if ($methodType === 'us_bank_account' && (! $quote['payment_options']['ach'] || $quote['stay_type'] === 'monthly')) {
+                throw ValidationException::withMessages(['payment_method_id' => ['Please pay with a card.']]);
             }
 
             $booking = Booking::create([
@@ -117,6 +128,7 @@ class BookingCheckout
                 'total' => $quote['total'],
                 'price_breakdown' => $quote,
                 'stripe_payment_method_id' => $data['payment_method_id'],
+                'payment_method_type' => $methodType,
                 'stripe_promotion_code_id' => $quote['discount']['promotion_code_id'] ?? null,
                 'stripe_coupon_id' => $quote['discount']['coupon_id'] ?? null,
                 'save_card' => (bool) ($data['save_card'] ?? false),
@@ -126,7 +138,7 @@ class BookingCheckout
             foreach ($quote['payments'] as $index => $planned) {
                 $booking->payments()->create([
                     'sequence' => $index + 1,
-                    'kind' => $index === 0 ? 'first' : ($quote['stay_type'] === 'monthly' ? 'rent' : 'installment'),
+                    'kind' => $planned['kind'],
                     'status' => $index === 0 ? Payment::STATUS_PENDING : Payment::STATUS_SCHEDULED,
                     'due_date' => $planned['due_date'],
                     'amount' => $planned['amount'],
@@ -140,8 +152,18 @@ class BookingCheckout
 
         $first = $booking->payments()->where('sequence', 1)->first();
 
+        // A long stay whose listing charges no application fee has nothing to
+        // pay yet: the card is saved for the move-in payment and that's it.
+        if ($first->amount === 0) {
+            $this->firstPaid($booking, $first, null);
+
+            return ['booking' => $booking->fresh(), 'client_secret' => null];
+        }
+
         try {
-            $invoice = $this->stripe->invoiceFor($booking->load('user', 'property'), $first, true);
+            // The application fee is never discounted; Stripe applies a code
+            // to the move-in payment instead.
+            $invoice = $this->stripe->invoiceFor($booking->load('user', 'property'), $first, $first->kind !== 'application');
         } catch (\Throwable $e) {
             Log::error('Could not create the Stripe invoice for a booking', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
             $booking->update(['status' => Booking::STATUS_EXPIRED, 'expires_at' => now()]);
@@ -156,6 +178,24 @@ class BookingCheckout
         // A fully discounted first payment is settled as soon as it's finalized.
         if ($invoice['status'] === 'paid') {
             $this->confirm($booking->fresh());
+        }
+
+        // A bank debit is started here rather than in the browser. It takes a
+        // few business days to clear, but the booking is confirmed now; the
+        // webhook marks the payment paid, or failed (App\Services\PaymentNotices).
+        if ($methodType === 'us_bank_account' && $invoice['status'] !== 'paid') {
+            try {
+                $status = $this->stripe->payInvoice($invoice['invoice_id'], $data['payment_method_id']);
+            } catch (\Throwable $e) {
+                Log::warning('A bank payment could not be started', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
+                $this->release($booking->fresh());
+
+                throw ValidationException::withMessages(['payment' => ['Your bank account could not be charged. Nothing was taken. Please try another way to pay.']])->status(402);
+            }
+
+            $this->firstPaid($booking->fresh(), $first->fresh(), null, $status === 'paid' ? Payment::STATUS_PAID : Payment::STATUS_PROCESSING);
+
+            return ['booking' => $booking->fresh(), 'client_secret' => null];
         }
 
         return ['booking' => $booking->fresh(), 'client_secret' => $invoice['client_secret']];
@@ -175,6 +215,15 @@ class BookingCheckout
 
         $invoice = $this->stripe->invoiceStatus($first->stripe_invoice_id);
 
+        // A bank debit that has now cleared: the booking already went ahead.
+        if ($first->status === Payment::STATUS_PROCESSING) {
+            if ($invoice['status'] === 'paid') {
+                $first->update(['status' => Payment::STATUS_PAID, 'paid_at' => now(), 'stripe_payment_intent_id' => $invoice['payment_intent']]);
+            }
+
+            return $booking;
+        }
+
         if ($invoice['status'] !== 'paid') {
             if ($invoice['failure']) {
                 $first->update(['status' => Payment::STATUS_FAILED, 'failure_message' => $invoice['failure']]);
@@ -183,13 +232,32 @@ class BookingCheckout
             return $booking;
         }
 
-        DB::transaction(function () use ($booking, $first, $invoice) {
+        return $this->firstPaid($booking, $first, $invoice['payment_intent']);
+    }
+
+    /**
+     * The first payment is in. A short stay is reserved (or waits for review)
+     * and goes to Hospitable. A long stay becomes an application: nothing is
+     * held, and the dates stay open until an approved candidate pays the
+     * move-in payment (App\Services\CandidatePayment).
+     */
+    private function firstPaid(Booking $booking, Payment $first, ?string $paymentIntent, string $paymentStatus = Payment::STATUS_PAID): Booking
+    {
+        $isApplication = $first->kind === 'application';
+
+        DB::transaction(function () use ($booking, $first, $paymentIntent, $isApplication, $paymentStatus) {
             $first->update([
-                'status' => Payment::STATUS_PAID,
-                'paid_at' => now(),
-                'stripe_payment_intent_id' => $invoice['payment_intent'],
+                'status' => $paymentStatus,
+                'paid_at' => $paymentStatus === Payment::STATUS_PAID ? now() : null,
+                'stripe_payment_intent_id' => $paymentIntent,
                 'failure_message' => null,
             ]);
+
+            if ($isApplication) {
+                $booking->update(['status' => Booking::STATUS_APPLIED, 'expires_at' => null]);
+
+                return;
+            }
 
             // Short stays the host accepts automatically are reserved straight
             // away; everything else waits for review. Either way the guest has
@@ -204,8 +272,13 @@ class BookingCheckout
             ]);
         });
 
-        CreateHospitableReservation::dispatch($booking->id);
-        $this->verification->sendRequest($booking->fresh());
+        if ($isApplication) {
+            $this->verification->sendApplicationReceived($booking->fresh());
+            $this->notifyStaff($booking, StaffBookingAlert::NEW_APPLICANT, $first);
+        } else {
+            CreateHospitableReservation::dispatch($booking->id);
+            $this->verification->sendRequest($booking->fresh());
+        }
 
         // A card the guest didn't ask to keep is removed once nothing more
         // will be charged to it. A card another of their bookings used was
@@ -224,6 +297,20 @@ class BookingCheckout
         }
 
         return $booking->fresh();
+    }
+
+    private function notifyStaff(Booking $booking, string $kind, Payment $payment): void
+    {
+        $adminEmail = config('mail.admin_address');
+        if (! $adminEmail) {
+            return;
+        }
+
+        try {
+            Mail::to($adminEmail)->queue(new StaffBookingAlert($booking->loadMissing('property'), $kind, $payment));
+        } catch (\Throwable $e) {
+            Log::error('Could not email staff about a booking', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
+        }
     }
 
     /**

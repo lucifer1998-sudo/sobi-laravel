@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Amenity;
 use App\Models\Property;
+use App\Models\PropertyBookingSettings;
 use App\Models\PropertyImage;
 use App\Models\PropertyTranslation;
 use App\Services\Availability;
@@ -278,7 +279,7 @@ class PropertiesController extends Controller
             'discount_code' => 'nullable|string|max:64',
         ]);
 
-        return response()->json($quote->for(
+        return response()->json(Quote::forGuest($quote->for(
             $property,
             Carbon::parse($validated['check_in']),
             Carbon::parse($validated['check_out']),
@@ -289,7 +290,7 @@ class PropertiesController extends Controller
                 'pets' => (int) ($validated['pets'] ?? 0),
             ],
             $validated['discount_code'] ?? null,
-        ));
+        )));
     }
 
     /**
@@ -411,6 +412,21 @@ class PropertiesController extends Controller
      * @param  Property  $property  The property instance
      * @param  bool  $limitReviews  Whether to limit reviews to 10 (for list view)
      */
+    /**
+     * The listing's cancellation policies, for the listing page: one for
+     * short stays and one from long_stay_nights up.
+     */
+    private function cancellationPolicies(Property $property): array
+    {
+        $settings = PropertyBookingSettings::for($property);
+
+        return [
+            'long_stay_nights' => config('booking.long_stay_nights'),
+            'short' => $settings->cancellationPolicy('short'),
+            'long' => $settings->cancellationPolicy('long'),
+        ];
+    }
+
     protected function formatPropertyResponse(Property $property, bool $limitReviews = true, string $locale = 'en'): array
     {
         // Calculate average rating from reviews
@@ -539,7 +555,7 @@ class PropertiesController extends Controller
                 'language' => $review->language,
                 'guest_data' => $review->guest_data,
                 'responses' => $review->responses,
-                'private_feedback' => $review->private_feedback,
+                // private_feedback is for the host only and is never sent here.
                 'detailed_ratings' => $review->detailed_ratings,
             ];
         })->toArray();
@@ -603,6 +619,7 @@ class PropertiesController extends Controller
             'address' => $address,
             'capacity' => $capacity,
             'house_rules' => $houseRules,
+            'cancellation_policies' => $this->cancellationPolicies($property),
             'amenities' => $amenities,
             'images' => $images,
             'room_details' => $roomDetails,

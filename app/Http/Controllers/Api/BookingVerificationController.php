@@ -39,7 +39,7 @@ class BookingVerificationController extends Controller
     {
         $booking = $this->booking($reference);
 
-        if (! in_array($booking->status, Booking::HOLDING_STATUSES, true) || $booking->verified_at) {
+        if (! $booking->isOpen() || $booking->verified_at) {
             abort(422, __('messages.verification_closed'));
         }
 

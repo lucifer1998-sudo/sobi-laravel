@@ -59,7 +59,10 @@ class Quote
             $verdict = ['available' => false, 'reason' => 'pets_not_allowed', 'min_stay' => null];
         }
 
-        $prices = $this->nightlyPrices($property, $checkIn, $checkOut);
+        // Hospitable's prices, then raised by the listing's markup: from here on
+        // every night, month's rent, tax and discount works on what guests pay.
+        $basePrices = $this->nightlyPrices($property, $checkIn, $checkOut);
+        $prices = $basePrices === null ? null : array_map(fn (int $price) => $settings->guestPrice($price), $basePrices);
         if ($verdict['available'] && $prices === null) {
             $verdict = ['available' => false, 'reason' => 'no_calendar', 'min_stay' => null];
         }
@@ -126,15 +129,38 @@ class Quote
             'tax_total' => $taxTotal,
             'total' => $subtotal - $discountTotal + $taxTotal,
             'due_now' => $payments[0]['amount'],
+            // Long stays: what is charged once staff approve the application.
+            'due_on_approval' => $stayType === 'monthly' ? $payments[1]['amount'] : null,
             'refundable_deposit' => $settings->security_deposit > 0 && $stayType !== 'short' ? $settings->security_deposit : 0,
             'payments' => array_map(fn ($payment) => array_diff_key($payment, ['discountable' => true]), $payments),
             // Long stays only: the rent month by month, for checkout to list.
             'rent_months' => $rentMonths,
             'acceptance' => $stayType === 'short' ? $settings->acceptance_mode : 'manual',
+            // The booking keeps the policy it was made under, even if the listing's changes later.
+            'cancellation_policy' => $settings->cancellationPolicy($stayType === 'short' ? 'short' : 'long'),
+            'payment_options' => $settings->paymentOptions($nights),
+            // For staff only; Quote::forGuest leaves these out.
+            'markup_percent' => $settings->markup_percent,
+            'markup_amount' => $accommodation - array_sum($basePrices),
             // The terms the guest agrees to at checkout, as staff have set them.
             'verification_hours' => (int) Setting::get('verification_hours'),
             'non_refundable_percent' => (int) Setting::get('non_refundable_percent'),
         ];
+    }
+
+    /**
+     * A quote as guests may see it: without the listing's markup, which is
+     * the client's own business.
+     */
+    public static function forGuest(?array $quote): ?array
+    {
+        if ($quote === null) {
+            return null;
+        }
+
+        unset($quote['markup_percent'], $quote['markup_amount']);
+
+        return $quote;
     }
 
     private function stayType(int $nights): string
@@ -234,9 +260,14 @@ class Quote
     }
 
     /**
-     * One charge. A null due date means "when the stay is booked".
+     * One charge. A null due date means "at booking" for the first payment,
+     * and "when staff approve" for a long stay's move-in payment.
+     *
+     * Kinds: first (short stays, at booking), installment (short stays,
+     * later), application (long stays, at booking: the application fee),
+     * move_in (long stays, once approved) and rent (long stays, monthly).
      */
-    private function payment(?string $dueDate, array $items): array
+    private function payment(?string $dueDate, array $items, string $kind): array
     {
         $amount = 0;
         $discountable = 0;
@@ -259,6 +290,7 @@ class Quote
         }
 
         return [
+            'kind' => $kind,
             'due_date' => $dueDate,
             'amount' => $amount,
             'discountable' => $discountable,
@@ -293,7 +325,7 @@ class Quote
             if ($dueDate === null || $dueDate->lte(today())) {
                 $firstItems[] = ['key' => 'rent', 'amount' => $share, 'discountable' => true];
             } else {
-                $later[] = $this->payment($dueDate->toDateString(), [['key' => 'rent', 'amount' => $share, 'discountable' => true]]);
+                $later[] = $this->payment($dueDate->toDateString(), [['key' => 'rent', 'amount' => $share, 'discountable' => true]], 'installment');
             }
         }
 
@@ -302,7 +334,7 @@ class Quote
             $firstItems[] = $fee;
         }
 
-        return array_merge([$this->payment(null, $firstItems)], $later);
+        return array_merge([$this->payment(null, $firstItems, 'first')], $later);
     }
 
     /**
@@ -423,7 +455,7 @@ class Quote
             if ($index < $monthsAtBooking) {
                 $firstItems = array_merge($firstItems, $items);
             } else {
-                $later[] = $this->payment($month['month'].'-01', $items);
+                $later[] = $this->payment($month['month'].'-01', $items, 'rent');
             }
         }
 
@@ -432,7 +464,6 @@ class Quote
         $this->addItem($firstItems, 'cleaning_fee', $cleaningOnce);
         $this->addItem($firstItems, 'pet_fee', $petOnce);
         $this->addItem($firstItems, 'extra_guest_fee', $extraGuestOnce);
-        $this->addItem($firstItems, 'application_fee', $settings->application_fee);
         $this->addItem($firstItems, 'security_deposit', $settings->security_deposit);
         foreach ($otherFees as $other) {
             if ($other['once'] > 0) {
@@ -453,7 +484,15 @@ class Quote
             ];
         }
 
-        return [array_merge([$this->payment(null, $firstItems)], $later), $rentMonths];
+        // Only the application fee is charged at booking. The rest of what used
+        // to be the first payment waits until staff approve the application.
+        $applicationItems = [];
+        $this->addItem($applicationItems, 'application_fee', $settings->application_fee);
+
+        return [array_merge([
+            $this->payment(null, $applicationItems, 'application'),
+            $this->payment(null, $firstItems, 'move_in'),
+        ], $later), $rentMonths];
     }
 
     /**
@@ -725,9 +764,18 @@ class Quote
             if (strtoupper((string) ($coupon['currency'] ?? '')) !== strtoupper($currency)) {
                 return [null, 'wrong_currency'];
             }
-            $cut = min((int) $coupon['amount_off'], $payments[0]['discountable']);
-            $payments[0]['discount'] = $cut;
-            $payments[0]['amount'] -= $cut;
+            // A fixed amount comes off the first payment that has rent in it:
+            // on a long stay that is the move-in payment, not the application fee.
+            $target = 0;
+            foreach ($payments as $index => $payment) {
+                if ($payment['discountable'] > 0) {
+                    $target = $index;
+                    break;
+                }
+            }
+            $cut = min((int) $coupon['amount_off'], $payments[$target]['discountable']);
+            $payments[$target]['discount'] = $cut;
+            $payments[$target]['amount'] -= $cut;
             $discountTotal = $cut;
         } else {
             return [null, 'not_found'];

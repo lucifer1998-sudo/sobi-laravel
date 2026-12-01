@@ -5,10 +5,11 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\SoftDeletes;
 
 class PropertyReview extends Model
 {
-    use HasFactory;
+    use HasFactory, SoftDeletes;
 
     /**
      * The "type" of the primary key ID.
@@ -32,6 +33,8 @@ class PropertyReview extends Model
     protected $fillable = [
         'id',
         'property_id',
+        'booking_id',
+        'user_id',
         'reviewer_name',
         'reviewer_avatar',
         'guest_data',
@@ -67,6 +70,14 @@ class PropertyReview extends Model
     }
 
     /**
+     * The stay a review left on Sobi is about; reviews from other platforms have none.
+     */
+    public function booking(): BelongsTo
+    {
+        return $this->belongsTo(Booking::class);
+    }
+
+    /**
      * Get the property that owns the review.
      */
     public function property(): BelongsTo
@@ -74,4 +85,3 @@ class PropertyReview extends Model
         return $this->belongsTo(Property::class, 'property_id');
     }
 }
-

@@ -31,4 +31,23 @@ return [
     'verification_closed' => "This booking doesn't need any more documents.",
     'application_link_closed' => "This booking doesn't take a rental application any more.",
 
+    'move_in' => [
+        'already_booked' => 'This stay is already booked.',
+        'dates_taken' => 'Sorry, these dates have been booked by another guest.',
+        'approval_lapsed' => 'The time to pay for this approval has run out. Reply to your approval email if you still want the stay.',
+        'not_approved' => 'This application hasn\'t been approved yet.',
+    ],
+    'outstanding' => [
+        'already_paid' => 'This payment is already paid or on its way.',
+        'not_open' => 'This booking is no longer open.',
+        'not_due' => 'This payment isn\'t due yet.',
+    ],
+    'condition' => [
+        'too_many_photos' => 'That item already has the most photos it can take.',
+        'incomplete' => 'Some items still need an answer, or a note to say what\'s wrong.',
+        'already_submitted' => 'This condition statement has already been sent.',
+    ],
+    'review' => [
+        'closed' => 'This stay can\'t be reviewed: reviews open after check-out and close 14 days later, one per stay.',
+    ],
 ];

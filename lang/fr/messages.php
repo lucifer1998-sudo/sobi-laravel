@@ -31,4 +31,23 @@ return [
     'verification_closed' => "Cette réservation n'a plus besoin de documents.",
     'application_link_closed' => "Cette réservation n'accepte plus de dossier de location.",
 
+    'move_in' => [
+        'already_booked' => 'Ce séjour est déjà réservé.',
+        'dates_taken' => 'Désolé, ces dates ont été réservées par un autre voyageur.',
+        'approval_lapsed' => 'Le délai pour payer cette approbation est dépassé. Répondez à l\'e-mail d\'approbation si vous souhaitez toujours ce séjour.',
+        'not_approved' => 'Cette demande n\'a pas encore été approuvée.',
+    ],
+    'outstanding' => [
+        'already_paid' => 'Ce paiement est déjà effectué ou en cours.',
+        'not_open' => 'Cette réservation n\'est plus active.',
+        'not_due' => 'Ce paiement n\'est pas encore dû.',
+    ],
+    'condition' => [
+        'too_many_photos' => 'Cet élément a déjà le nombre maximum de photos.',
+        'incomplete' => 'Certains éléments attendent encore une réponse, ou une note sur ce qui ne va pas.',
+        'already_submitted' => 'Cet état des lieux a déjà été envoyé.',
+    ],
+    'review' => [
+        'closed' => 'Ce séjour ne peut pas être évalué : les avis s\'ouvrent après le départ et ferment 14 jours plus tard, un par séjour.',
+    ],
 ];

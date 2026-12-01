@@ -6,6 +6,7 @@ use App\Models\BlockedDate;
 use App\Models\Booking;
 use App\Models\CalendarDay;
 use App\Models\Property;
+use App\Models\PropertyBookingSettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 
@@ -26,7 +27,7 @@ class Availability
      * Returns ['available' => bool, 'reason' => ?string, 'min_stay' => ?int].
      * The reason is a short code the frontend turns into a sentence.
      */
-    public function check(Property $property, Carbon $checkIn, Carbon $checkOut): array
+    public function check(Property $property, Carbon $checkIn, Carbon $checkOut, ?int $ignoreBookingId = null): array
     {
         $checkIn = $checkIn->copy()->startOfDay();
         $checkOut = $checkOut->copy()->startOfDay();
@@ -82,7 +83,12 @@ class Availability
         // before Hospitable has heard about it.
         $stayListings = array_merge([$property->id], $property->linkedPropertyIds());
 
-        if (Booking::whereIn('property_id', $stayListings)->holdingNightsBetween(...$range)->exists()) {
+        // A candidate paying holds its own dates; that hold must not count against it.
+        $holding = Booking::whereIn('property_id', $stayListings)->holdingNightsBetween(...$range);
+        if ($ignoreBookingId) {
+            $holding->whereKeyNot($ignoreBookingId);
+        }
+        if ($holding->exists()) {
             return $this->result('unavailable');
         }
 
@@ -106,6 +112,7 @@ class Availability
         $to = $to->copy()->startOfDay();
         $days = $this->calendarDays($property, $from, $to);
         $takenNights = $this->nightsTakenOnSobi($property, $from, $to);
+        $settings = PropertyBookingSettings::for($property);
 
         $result = [];
 
@@ -121,7 +128,8 @@ class Availability
             $result[] = [
                 'date' => $key,
                 'available' => $available,
-                'price' => $day?->price,
+                // Guests see the price with the listing's markup.
+                'price' => $day?->price === null ? null : $settings->guestPrice((int) $day->price),
                 'min_stay' => $day?->min_stay,
                 'closed_for_checkin' => (bool) $day?->closed_for_checkin,
                 'closed_for_checkout' => (bool) $day?->closed_for_checkout,

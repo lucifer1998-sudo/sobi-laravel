@@ -5,9 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Property;
+use App\Models\Setting;
 use App\Services\BookingApplication;
 use App\Services\BookingCheckout;
 use App\Services\BookingVerification;
+use App\Services\CandidatePayment;
+use App\Services\ConditionStatements;
+use App\Services\OutstandingPayment;
+use App\Services\Quote;
+use App\Services\Reviews;
 use App\Services\StripeBilling;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -185,6 +191,140 @@ class GuestBookingsController extends Controller
         return response()->json(['url' => $application->applyUrl($booking)]);
     }
 
+    /**
+     * The approved candidate's payment page: what is due and whether it can
+     * be paid now (and if not, why).
+     */
+    public function moveIn(string $reference, CandidatePayment $candidates): JsonResponse
+    {
+        $booking = $this->ownBooking($reference);
+
+        $options = $candidates->options($booking);
+
+        return response()->json([
+            'booking' => $this->format($booking),
+            'payment' => $candidates->moveInPayment($booking)?->only(['sequence', 'status', 'amount', 'discount', 'items']),
+            'blocker' => $candidates->payBlocker($booking),
+            'options' => $options,
+            'zelle' => $options['zelle'] ? Setting::get('zelle') : null,
+        ]);
+    }
+
+    /**
+     * The guest's review of their stay, or whether they can write one.
+     */
+    public function review(string $reference, Reviews $reviews): JsonResponse
+    {
+        $booking = $this->ownBooking($reference);
+
+        return response()->json([
+            'can_review' => $reviews->canReview($booking),
+            'review' => $booking->review ? ReviewsController::format($booking->review) : null,
+        ]);
+    }
+
+    public function storeReview(Request $request, string $reference, Reviews $reviews): JsonResponse
+    {
+        $validated = $request->validate(Reviews::rules());
+        $review = $reviews->create($this->ownBooking($reference), Auth::user(), $validated);
+
+        return response()->json(ReviewsController::format($review), 201);
+    }
+
+    /**
+     * The approved guest will send the move-in payment by Zelle.
+     */
+    public function zelleMoveIn(string $reference, CandidatePayment $candidates): JsonResponse
+    {
+        return response()->json($this->format($candidates->chooseZelle($this->ownBooking($reference))));
+    }
+
+    /**
+     * Starts linking a US bank account (ACH) for the browser's bank sign-in.
+     */
+    public function bankSetup(StripeBilling $stripe): JsonResponse
+    {
+        return response()->json($stripe->bankSetup(Auth::user()));
+    }
+
+    /**
+     * A declined or returned payment, or an overdue Zelle rent, that the
+     * guest pays from the link in the email.
+     */
+    public function outstanding(string $reference, int $sequence, OutstandingPayment $outstanding, CandidatePayment $candidates): JsonResponse
+    {
+        $booking = $this->ownBooking($reference);
+        $payment = $booking->payments->firstWhere('sequence', $sequence) ?? abort(404);
+
+        return response()->json([
+            'booking' => $this->format($booking),
+            'payment' => $payment->only(['sequence', 'kind', 'status', 'due_date', 'amount', 'discount', 'items']),
+            'blocker' => $outstanding->blocker($booking, $payment),
+            'options' => $candidates->options($booking),
+        ]);
+    }
+
+    public function payOutstanding(Request $request, string $reference, int $sequence, OutstandingPayment $outstanding): JsonResponse
+    {
+        $validated = $request->validate(['payment_method_id' => 'required|string|max:255']);
+        $booking = $this->ownBooking($reference);
+        $payment = $booking->payments->firstWhere('sequence', $sequence) ?? abort(404);
+
+        $result = $outstanding->start($booking, $payment, $validated['payment_method_id']);
+
+        return response()->json(['booking' => $this->format($booking->fresh()), 'client_secret' => $result['client_secret']]);
+    }
+
+    public function confirmOutstanding(string $reference, int $sequence, OutstandingPayment $outstanding): JsonResponse
+    {
+        $booking = $this->ownBooking($reference);
+        $payment = $booking->payments->firstWhere('sequence', $sequence) ?? abort(404);
+        $outstanding->confirm($payment);
+
+        return response()->json($this->format($booking->fresh()));
+    }
+
+    /**
+     * Which saved card or bank account pays the booking's upcoming payments.
+     */
+    public function changePaymentMethod(Request $request, string $reference, StripeBilling $stripe, CandidatePayment $candidates): JsonResponse
+    {
+        $validated = $request->validate(['payment_method_id' => 'required|string|max:255']);
+        $booking = $this->ownBooking($reference);
+
+        if (! $booking->isOpen()) {
+            abort(422, __('messages.outstanding.not_open'));
+        }
+        if (! $stripe->ownsCard($booking->user, $validated['payment_method_id'])) {
+            throw ValidationException::withMessages(['payment_method_id' => ['That card could not be used. Please add it again.']]);
+        }
+        $type = $stripe->paymentMethodType($validated['payment_method_id']);
+        if ($type === 'us_bank_account' && ! $candidates->options($booking)['ach']) {
+            throw ValidationException::withMessages(['payment_method_id' => ['Please pay with a card.']]);
+        }
+
+        $booking->update(['stripe_payment_method_id' => $validated['payment_method_id'], 'payment_method_type' => $type]);
+
+        return response()->json($this->format($booking->fresh()));
+    }
+
+    public function startMoveIn(Request $request, string $reference, CandidatePayment $candidates): JsonResponse
+    {
+        $validated = $request->validate(['payment_method_id' => 'required|string|max:255']);
+
+        $result = $candidates->startPayment($this->ownBooking($reference), $validated['payment_method_id']);
+
+        return response()->json([
+            'booking' => $this->format($result['booking']),
+            'client_secret' => $result['client_secret'],
+        ]);
+    }
+
+    public function confirmMoveIn(string $reference, CandidatePayment $candidates): JsonResponse
+    {
+        return response()->json($this->format($candidates->confirmPayment($this->ownBooking($reference))));
+    }
+
     private function ownBooking(string $reference): Booking
     {
         return Booking::with(['property:id,name,address_city,address_state', 'payments'])
@@ -216,14 +356,26 @@ class GuestBookingsController extends Controller
             'stay_type' => $booking->stay_type,
             'currency' => $booking->currency,
             'total' => $booking->total,
-            'quote' => $booking->price_breakdown,
+            'quote' => Quote::forGuest($booking->price_breakdown),
             'expires_at' => $booking->expires_at,
-            'needs_verification' => $booking->verified_at === null && in_array($booking->status, Booking::HOLDING_STATUSES, true),
+            'needs_verification' => $booking->verified_at === null && $booking->isOpen(),
             'verification_submitted' => $booking->verification_submitted_at !== null,
-            'needs_application' => $booking->needsRentalApplication() && in_array($booking->status, Booking::HOLDING_STATUSES, true),
+            'needs_application' => $booking->needsRentalApplication() && $booking->isOpen(),
+            'approval_expires_at' => $booking->approval_expires_at,
+            'payment_method_id' => $booking->stripe_payment_method_id,
+            'can_review' => app(Reviews::class)->canReview($booking),
+            'reviewed' => $booking->review !== null,
+            'condition_statement' => $booking->conditionStatement ? [
+                'url' => app(ConditionStatements::class)->formUrl($booking->conditionStatement),
+                'submitted' => $booking->conditionStatement->submitted_at !== null,
+                'signed' => $booking->conditionStatement->signed_at !== null,
+            ] : null,
+            'payment_method_type' => $booking->payment_method_type,
+            'can_pay' => $booking->status === Booking::STATUS_APPROVED && ! $booking->approval_expires_at?->isPast(),
             'application_sent' => $booking->rentalApplications()->exists(),
             'payments' => $booking->payments->map(fn ($payment) => [
                 'sequence' => $payment->sequence,
+                'kind' => $payment->kind,
                 'status' => $payment->status,
                 'due_date' => $payment->due_date?->toDateString(),
                 'amount' => $payment->amount,

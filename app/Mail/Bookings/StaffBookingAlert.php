@@ -18,6 +18,16 @@ class StaffBookingAlert extends BookingMail
 
     public const PAYMENT_FAILED = 'payment_failed';
 
+    public const NEW_APPLICANT = 'new_applicant';
+
+    public const MOVE_IN_PAID = 'move_in_paid';
+
+    public const DATES_TAKEN = 'dates_taken';
+
+    public const ZELLE_PENDING = 'zelle_pending';
+
+    public const STATEMENT_SUBMITTED = 'statement_submitted';
+
     public function __construct(Booking $booking, public string $kind, public ?Payment $payment = null)
     {
         parent::__construct($booking);
@@ -34,6 +44,31 @@ class StaffBookingAlert extends BookingMail
         ];
 
         [$subject, $heading, $paragraph] = match ($this->kind) {
+            self::NEW_APPLICANT => [
+                "New applicant: {$booking->reference}",
+                'New long-stay applicant',
+                "The guest paid the {$this->money((int) $this->payment?->amount)} application fee. Review their rental application and ID, then approve or reject them. The dates stay open until an approved candidate pays.",
+            ],
+            self::STATEMENT_SUBMITTED => [
+                "Condition statement to countersign: {$booking->reference}",
+                'The guest sent the condition statement',
+                'Review the rooms the guest flagged and their photos, then countersign it. The signed PDF goes to the guest.',
+            ],
+            self::ZELLE_PENDING => [
+                "Zelle payment to check: {$booking->reference}",
+                'An approved guest is paying by Zelle',
+                "The guest chose to send the {$this->money((int) $this->payment?->amount)} move-in payment by Zelle, with {$booking->reference} in the memo. When it arrives, mark it paid on the booking. The stay is booked then, if the dates are still free.",
+            ],
+            self::MOVE_IN_PAID => [
+                "Booked: {$booking->reference}",
+                'An approved candidate paid',
+                "The {$this->money((int) $this->payment?->amount)} move-in payment went through, so the stay is booked and sent to Hospitable. Any other candidates for these dates are closed.",
+            ],
+            self::DATES_TAKEN => [
+                "Refund due: {$booking->reference}",
+                'Paid for dates someone else got first',
+                "The guest paid the {$this->money((int) $this->payment?->amount)} move-in payment, but the dates were booked by someone else at the same moment. Refund {$this->money((int) $booking->refund_due)} in the Stripe dashboard, then mark it refunded in Sobi.",
+            ],
             self::VERIFICATION_SUBMITTED => [
                 "ID documents to review: {$booking->reference}",
                 'ID documents received',
@@ -49,7 +84,8 @@ class StaffBookingAlert extends BookingMail
                 "Payment failed: {$booking->reference}",
                 'A scheduled payment failed',
                 "The {$this->money((int) $this->payment?->amount)} payment due ".($this->payment?->due_date ? $this->day($this->payment->due_date) : 'today')
-                    .' was declined: '.($this->payment?->failure_message ?: 'no reason given').'. The guest has been told.',
+                    .' was declined: '.($this->payment?->failure_message ?: 'no reason given').'. The guest has been told.'
+                    .$this->retryNote(),
             ],
         };
 
@@ -62,5 +98,24 @@ class StaffBookingAlert extends BookingMail
             'button' => ['url' => $this->adminUrl(), 'label' => 'Open the booking'],
             'footnote' => null,
         ];
+    }
+
+    /**
+     * Monthly rent is tried three times; staff hear what happens next.
+     */
+    private function retryNote(): string
+    {
+        if ($this->payment?->kind !== Payment::KIND_RENT) {
+            return '';
+        }
+
+        $retries = count(Payment::RENT_RETRY_DAYS);
+        if ($this->payment->attempts > $retries) {
+            return ' That was the last automatic attempt. Decide whether to cancel the reservation.';
+        }
+
+        $nextTry = $this->payment->due_date->copy()->addDays(Payment::RENT_RETRY_DAYS[$this->payment->attempts - 1]);
+
+        return " Sobi will try again on {$this->day($nextTry)} (attempt {$this->payment->attempts} of ".($retries + 1).' failed).';
     }
 }

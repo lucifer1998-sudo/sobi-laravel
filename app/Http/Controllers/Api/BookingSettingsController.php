@@ -60,6 +60,11 @@ class BookingSettingsController extends Controller
 
         $validated = $request->validate([
             'acceptance_mode' => 'sometimes|in:auto,manual',
+            'markup_percent' => 'sometimes|numeric|min:0|max:100',
+            'payment_methods' => 'sometimes|array',
+            'payment_methods.short.ach' => 'boolean',
+            'payment_methods.long.ach' => 'boolean',
+            'payment_methods.long.zelle' => 'boolean',
             'cleaning_fee' => 'sometimes|integer|min:0|max:'.self::MAX_AMOUNT,
             'cleaning_fee_mode' => 'sometimes|in:per_stay,per_night',
             'pet_fee' => 'sometimes|integer|min:0|max:'.self::MAX_AMOUNT,
@@ -79,6 +84,8 @@ class BookingSettingsController extends Controller
             'payment_terms' => 'sometimes|array|min:1|max:3',
             'payment_terms.*.percent' => 'nullable|integer|min:1|max:100',
             'payment_terms.*.days_before_check_in' => 'nullable|integer|min:1|max:365',
+            ...$this->cancellationRules('cancellation_policy'),
+            ...$this->cancellationRules('long_cancellation_policy'),
             ...$this->otherFeeRules('other_fees', PropertyBookingSettings::OTHER_FEE_MODES),
             ...$this->otherFeeRules('long_other_fees', PropertyBookingSettings::LONG_OTHER_FEE_MODES),
         ], [], [
@@ -90,6 +97,22 @@ class BookingSettingsController extends Controller
 
         $settings = PropertyBookingSettings::for($property);
         $settings->fill($validated);
+
+        if (array_key_exists('payment_methods', $validated)) {
+            $settings->payment_methods = [
+                'short' => ['ach' => (bool) ($validated['payment_methods']['short']['ach'] ?? false)],
+                'long' => [
+                    'ach' => (bool) ($validated['payment_methods']['long']['ach'] ?? false),
+                    'zelle' => (bool) ($validated['payment_methods']['long']['zelle'] ?? false),
+                ],
+            ];
+        }
+
+        foreach (['cancellation_policy', 'long_cancellation_policy'] as $field) {
+            if (array_key_exists($field, $validated)) {
+                $settings->{$field} = $this->normalizedCancellation($validated[$field], $field);
+            }
+        }
 
         foreach (['other_fees', 'long_other_fees'] as $field) {
             if (array_key_exists($field, $validated)) {
@@ -116,6 +139,46 @@ class BookingSettingsController extends Controller
         $settings->save();
 
         return response()->json($this->format($settings, $property));
+    }
+
+    private function cancellationRules(string $field): array
+    {
+        return [
+            $field => 'sometimes|array',
+            "{$field}.preset" => 'required_with:'.$field.'|in:custom,'.implode(',', array_keys(config('booking.cancellation_presets'))),
+            "{$field}.rules" => 'nullable|array|max:5',
+            "{$field}.rules.*.days_before" => 'required|integer|min:0|max:365',
+            "{$field}.rules.*.refund_percent" => 'required|integer|min:1|max:100',
+        ];
+    }
+
+    /**
+     * A preset is saved by name, so its rules follow config. Custom rules are
+     * sorted from the furthest before check-in, one per number of days, and
+     * each must refund less than the one before it.
+     */
+    private function normalizedCancellation(array $policy, string $field): array
+    {
+        if ($policy['preset'] !== 'custom') {
+            return ['preset' => $policy['preset']];
+        }
+
+        $rules = [];
+        foreach ($policy['rules'] ?? [] as $rule) {
+            $rules[(int) $rule['days_before']] = ['days_before' => (int) $rule['days_before'], 'refund_percent' => (int) $rule['refund_percent']];
+        }
+        krsort($rules);
+        $rules = array_values($rules);
+
+        for ($index = 1; $index < count($rules); $index++) {
+            if ($rules[$index]['refund_percent'] >= $rules[$index - 1]['refund_percent']) {
+                throw ValidationException::withMessages([
+                    "{$field}.rules" => ['Each rule closer to check-in should refund less than the one before it.'],
+                ]);
+            }
+        }
+
+        return ['preset' => 'custom', 'rules' => $rules];
     }
 
     private function otherFeeRules(string $field, array $modes): array
@@ -226,6 +289,7 @@ class BookingSettingsController extends Controller
             'currency' => $property->currency ?: 'USD',
             'long_stay_nights' => config('booking.long_stay_nights'),
             'acceptance_mode' => $settings->acceptance_mode,
+            'markup_percent' => $settings->markup_percent,
             'cleaning_fee' => $settings->cleaning_fee,
             'cleaning_fee_mode' => $settings->cleaning_fee_mode,
             'pet_fee' => $settings->pet_fee,
@@ -245,6 +309,17 @@ class BookingSettingsController extends Controller
             'long_extra_guest_threshold' => $settings->long_extra_guest_threshold,
             'long_other_fees' => $settings->long_other_fees ?: [],
             'payment_terms' => $settings->payment_terms ?: PropertyBookingSettings::SINGLE_PAYMENT,
+            'payment_methods' => [
+                'short' => ['ach' => (bool) ($settings->payment_methods['short']['ach'] ?? false)],
+                'long' => [
+                    'ach' => (bool) ($settings->payment_methods['long']['ach'] ?? false),
+                    'zelle' => (bool) ($settings->payment_methods['long']['zelle'] ?? false),
+                ],
+            ],
+            'zelle_min_nights' => PropertyBookingSettings::ZELLE_MIN_NIGHTS,
+            'cancellation_policy' => $settings->cancellationPolicy('short'),
+            'long_cancellation_policy' => $settings->cancellationPolicy('long'),
+            'cancellation_presets' => config('booking.cancellation_presets'),
         ];
     }
 

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Mail\Bookings\ApplicationReceived;
 use App\Mail\Bookings\StaffBookingAlert;
 use App\Mail\Bookings\VerificationRequest;
 use App\Models\Booking;
@@ -28,7 +29,8 @@ class BookingVerification
     {
         $signedApiUrl = URL::temporarySignedRoute(
             'bookings.verification',
-            $booking->expires_at ?? now()->addDay(),
+            // A long-stay candidate has no deadline; the link lasts until check-in.
+            $booking->expires_at ?? $booking->check_in->copy()->endOfDay(),
             ['reference' => $booking->reference]
         );
 
@@ -38,6 +40,26 @@ class BookingVerification
 
         return rtrim((string) config('services.frontend.url'), '/').$prefix
             ."/verify?reference={$booking->reference}&{$query}";
+    }
+
+    /**
+     * The long-stay version: thanks for applying, with the ID upload button.
+     */
+    public function sendApplicationReceived(Booking $booking): void
+    {
+        if (! $booking->guest_email) {
+            return;
+        }
+
+        try {
+            Mail::to($booking->guest_email)
+                ->locale($booking->guest_locale ?: 'en')
+                ->queue(new ApplicationReceived($booking->loadMissing('property'), $this->uploadUrl($booking)));
+
+            $booking->update(['verification_requested_at' => now()]);
+        } catch (\Throwable $e) {
+            Log::error('Could not send the application email', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
+        }
     }
 
     public function sendRequest(Booking $booking): void

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Payment;
 use App\Models\WebhookEvent;
 use App\Services\BookingCheckout;
+use App\Services\BookingLifecycle;
+use App\Services\CandidatePayment;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -52,9 +54,15 @@ class StripeWebhookController extends Controller
         if ($payment && in_array($event->type, ['invoice.paid', 'invoice.payment_succeeded'], true)) {
             if ($payment->sequence === 1) {
                 $checkout->confirm($payment->booking);
+            } elseif ($payment->kind === 'move_in') {
+                app(CandidatePayment::class)->confirmPayment($payment->booking);
             } elseif ($payment->status !== Payment::STATUS_PAID) {
                 $payment->update(['status' => Payment::STATUS_PAID, 'paid_at' => now(), 'failure_message' => null]);
             }
+        } elseif ($payment && $event->type === 'invoice.payment_failed' && $payment->status === Payment::STATUS_PROCESSING) {
+            // A bank debit (ACH) the bank returned days later: the guest and
+            // staff are told, and the guest gets a link to pay another way.
+            app(BookingLifecycle::class)->paymentFailed($payment, 'The bank returned the payment.');
         } elseif ($payment && $event->type === 'invoice.payment_failed' && $payment->status !== Payment::STATUS_PAID) {
             $payment->update([
                 'status' => Payment::STATUS_FAILED,

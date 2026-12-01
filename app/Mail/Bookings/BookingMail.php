@@ -3,6 +3,9 @@
 namespace App\Mail\Bookings;
 
 use App\Models\Booking;
+use App\Models\Payment;
+use App\Models\Setting;
+use App\Support\EditableEmails;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
@@ -53,6 +56,73 @@ abstract class BookingMail extends Mailable implements ShouldQueue
                 'footnote' => $message['footnote'] ?? null,
             ],
         );
+    }
+
+    /**
+     * The subject and paragraphs of an email staff can reword (see
+     * App\Support\EditableEmails): their wording for this language if they
+     * saved any, otherwise the default in lang/{locale}/emails.php, with the
+     * {placeholders} filled in. Paragraphs are split on blank lines.
+     *
+     * @param  array<string, string>  $placeholders  added to the stay's own ({name}, {reference}, {listing}, {dates})
+     * @return array{subject: string, paragraphs: array<int, string>}
+     */
+    protected function editableWording(string $key, array $placeholders = []): array
+    {
+        $email = EditableEmails::find($key);
+        $locale = app()->getLocale();
+        $custom = Setting::get($email['setting'])[$locale] ?? [];
+
+        $subject = trim((string) ($custom['subject'] ?? '')) ?: __($email['lang'].'.subject');
+        $body = trim((string) ($custom['body'] ?? '')) ?: __($email['lang'].'.body');
+
+        $placeholders = [
+            '{name}' => $this->booking->guest_name ?: '',
+            '{reference}' => $this->booking->reference,
+            '{listing}' => $this->booking->property->name,
+            '{dates}' => $this->stayDates(),
+        ] + $placeholders;
+
+        return [
+            'subject' => strtr($subject, $placeholders),
+            'paragraphs' => array_values(array_filter(array_map('trim', preg_split("/\n\s*\n/", strtr($body, $placeholders))))),
+        ];
+    }
+
+    /**
+     * The business's Zelle details (Settings, Payments), for Zelle emails.
+     *
+     * @return array<string, string>
+     */
+    protected function zellePlaceholders(): array
+    {
+        $zelle = Setting::get('zelle') ?? [];
+
+        return [
+            '{zelle_recipient}' => $zelle['recipient'] ?? '',
+            '{zelle_handle}' => $zelle['handle'] ?? '',
+            '{zelle_note}' => $zelle['note'] ?? '',
+        ];
+    }
+
+    /**
+     * The page where the guest pays one of their booking's payments.
+     */
+    protected function payUrl(Payment $payment): string
+    {
+        return $this->siteUrl("/bookings/{$this->booking->reference}/pay?payment={$payment->sequence}");
+    }
+
+    /**
+     * The booking, place and dates, shown under most guest emails.
+     */
+    protected function stayDetails(): array
+    {
+        return [
+            __('emails.bookings.reference') => $this->booking->reference,
+            __('emails.bookings.listing') => $this->booking->property->name,
+            __('emails.bookings.dates') => $this->stayDates(),
+        ];
     }
 
     protected function money(int $cents): string

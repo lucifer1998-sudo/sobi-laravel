@@ -61,9 +61,9 @@ class StripeBilling
     }
 
     /**
-     * Saved cards, newest first.
+     * Saved cards and US bank accounts (ACH), newest first within each.
      *
-     * @return array<int, array{id: string, brand: string, last4: string, exp_month: int, exp_year: int}>
+     * @return array<int, array{id: string, type: string, brand: ?string, bank_name: ?string, last4: string, exp_month: ?int, exp_year: ?int}>
      */
     public function cards(User $user): array
     {
@@ -71,20 +71,68 @@ class StripeBilling
             return [];
         }
 
-        $methods = $this->stripe()->customers->allPaymentMethods($user->stripe_customer_id, ['type' => 'card', 'limit' => 20]);
+        $saved = [];
 
-        $cards = [];
-        foreach ($methods->data as $method) {
-            $cards[] = [
+        $cards = $this->stripe()->customers->allPaymentMethods($user->stripe_customer_id, ['type' => 'card', 'limit' => 20]);
+        foreach ($cards->data as $method) {
+            $saved[] = [
                 'id' => $method->id,
+                'type' => 'card',
                 'brand' => $method->card->brand,
+                'bank_name' => null,
                 'last4' => $method->card->last4,
                 'exp_month' => $method->card->exp_month,
                 'exp_year' => $method->card->exp_year,
             ];
         }
 
-        return $cards;
+        $banks = $this->stripe()->customers->allPaymentMethods($user->stripe_customer_id, ['type' => 'us_bank_account', 'limit' => 20]);
+        foreach ($banks->data as $method) {
+            $saved[] = [
+                'id' => $method->id,
+                'type' => 'us_bank_account',
+                'brand' => null,
+                'bank_name' => $method->us_bank_account->bank_name,
+                'last4' => $method->us_bank_account->last4,
+                'exp_month' => null,
+                'exp_year' => null,
+            ];
+        }
+
+        return $saved;
+    }
+
+    /**
+     * Starts saving a US bank account for ACH. The browser opens Stripe's
+     * bank sign-in with this (collectBankAccountForSetup), then confirms it
+     * (confirmUsBankAccountSetup), which records the guest's debit
+     * authorisation, the mandate later payments are charged under. A bank
+     * that can't be signed into is verified by small deposits instead; Stripe
+     * emails the guest how.
+     *
+     * @return array{client_secret: string}
+     */
+    public function bankSetup(User $user): array
+    {
+        $intent = $this->stripe()->setupIntents->create([
+            'customer' => $this->customerId($user),
+            'payment_method_types' => ['us_bank_account'],
+            'usage' => 'off_session',
+            'payment_method_options' => [
+                'us_bank_account' => ['financial_connections' => ['permissions' => ['payment_method']]],
+            ],
+            'metadata' => ['sobi_user_id' => (string) $user->id],
+        ]);
+
+        return ['client_secret' => $intent->client_secret];
+    }
+
+    /**
+     * 'card' or 'us_bank_account'.
+     */
+    public function paymentMethodType(string $paymentMethodId): string
+    {
+        return $this->stripe()->paymentMethods->retrieve($paymentMethodId)->type;
     }
 
     /**
@@ -159,6 +207,8 @@ class StripeBilling
             'auto_advance' => false,
             'currency' => strtolower($booking->currency ?: 'USD'),
             'default_payment_method' => $booking->stripe_payment_method_id,
+            // A saved bank account (ACH) pays invoices as well as a card.
+            'payment_settings' => ['payment_method_types' => ['card', 'us_bank_account']],
             'description' => "Sobi booking {$booking->reference}",
             'metadata' => [
                 'sobi_booking_id' => (string) $booking->id,
@@ -194,8 +244,10 @@ class StripeBilling
     }
 
     /**
-     * Charges a finalized invoice off-session with the saved card (later
-     * installments and monthly rent).
+     * Charges a finalized invoice off-session with a saved card or bank
+     * account. Returns 'paid', or 'processing' for a bank debit (ACH) that
+     * has started but takes a few business days to clear; the webhook says
+     * how it ends.
      */
     public function payInvoice(string $invoiceId, string $paymentMethodId): string
     {
@@ -203,6 +255,17 @@ class StripeBilling
             'payment_method' => $paymentMethodId,
             'off_session' => true,
         ]);
+
+        if ($invoice->status === 'paid') {
+            return 'paid';
+        }
+
+        $invoice = $this->stripe()->invoices->retrieve($invoiceId, ['expand' => ['payments.data.payment.payment_intent']]);
+        foreach ($invoice->payments->data ?? [] as $invoicePayment) {
+            if (($invoicePayment->payment->payment_intent->status ?? null) === 'processing') {
+                return 'processing';
+            }
+        }
 
         return $invoice->status;
     }

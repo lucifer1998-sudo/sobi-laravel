@@ -128,6 +128,14 @@ class QuoteTest extends TestCase
         $this->assertSame(56000, $quote['due_now']);
     }
 
+    public function test_a_quote_carries_the_cancellation_policy_for_its_stay_length(): void
+    {
+        $this->settings(['cancellation_policy' => ['preset' => 'strict']]);
+
+        $this->assertSame('strict', $this->quote('2026-12-10', '2026-12-13')['cancellation_policy']['preset']);
+        $this->assertSame('firm', $this->quote('2027-03-01', '2027-04-15')['cancellation_policy']['preset']);
+    }
+
     public function test_a_pet_fee_can_be_charged_for_each_pet(): void
     {
         $this->settings(['pet_fee' => 10000, 'pet_fee_mode' => 'per_pet_per_stay']);
@@ -230,10 +238,15 @@ class QuoteTest extends TestCase
 
         $this->assertSame('monthly', $quote['stay_type']);
         $this->assertSame('manual', $quote['acceptance']);
-        // Oct 15-31 (17 nights) + all of November (30), moving costs, application fee, deposit.
-        $this->assertSame(170000 + 300000 + 9000 + 5000 + 150000, $payments[0]['amount']);
-        $this->assertSame(['2026-12-01', '2027-01-01'], [$payments[1]['due_date'], $payments[2]['due_date']]);
-        $this->assertSame([310000, 310000], [$payments[1]['amount'], $payments[2]['amount']]);
+        // Only the application fee at booking.
+        $this->assertSame(['application', null, 5000], [$payments[0]['kind'], $payments[0]['due_date'], $payments[0]['amount']]);
+        $this->assertSame(5000, $quote['due_now']);
+        // Once approved: Oct 15-31 (17 nights) + all of November (30), moving costs, deposit.
+        $this->assertSame('move_in', $payments[1]['kind']);
+        $this->assertSame(170000 + 300000 + 9000 + 150000, $payments[1]['amount']);
+        $this->assertSame($payments[1]['amount'], $quote['due_on_approval']);
+        $this->assertSame(['2026-12-01', '2027-01-01'], [$payments[2]['due_date'], $payments[3]['due_date']]);
+        $this->assertSame([310000, 310000], [$payments[2]['amount'], $payments[3]['amount']]);
 
         // Moving costs are inside the first month's rent, for the guest.
         $this->assertSame(['2026-10-15', '2026-10-31', 17, 179000], [
@@ -249,17 +262,17 @@ class QuoteTest extends TestCase
         // 10 Oct to 20 Dec: Oct 10-31 now, November on 1 Nov, Dec 1-19 on 1 Dec.
         $quote = $this->quote('2026-10-10', '2026-12-20');
 
-        $this->assertSame(220000, $quote['payments'][0]['amount']);
-        $this->assertSame(['2026-11-01', 300000], [$quote['payments'][1]['due_date'], $quote['payments'][1]['amount']]);
-        $this->assertSame(['2026-12-01', 190000], [$quote['payments'][2]['due_date'], $quote['payments'][2]['amount']]);
+        $this->assertSame(220000, $quote['payments'][1]['amount']);
+        $this->assertSame(['2026-11-01', 300000], [$quote['payments'][2]['due_date'], $quote['payments'][2]['amount']]);
+        $this->assertSame(['2026-12-01', 190000], [$quote['payments'][3]['due_date'], $quote['payments'][3]['amount']]);
     }
 
     public function test_a_long_stay_starting_on_the_first_pays_only_that_month_at_booking(): void
     {
         $quote = $this->quote('2026-11-01', '2027-02-01');
 
-        $this->assertSame(300000, $quote['payments'][0]['amount']);
-        $this->assertSame('2026-12-01', $quote['payments'][1]['due_date']);
+        $this->assertSame(300000, $quote['payments'][1]['amount']);
+        $this->assertSame('2026-12-01', $quote['payments'][2]['due_date']);
     }
 
     public function test_a_long_stay_ending_in_its_second_month_is_all_paid_at_booking(): void
@@ -267,8 +280,8 @@ class QuoteTest extends TestCase
         // 15 Mar to 20 Apr 2027: March 15-31 and April 1-19, both at booking.
         $quote = $this->quote('2027-03-15', '2027-04-20');
 
-        $this->assertCount(1, $quote['payments']);
-        $this->assertSame(170000 + 190000, $quote['payments'][0]['amount']);
+        $this->assertSame(['application', 'move_in'], array_column($quote['payments'], 'kind'));
+        $this->assertSame(170000 + 190000, $quote['payments'][1]['amount']);
     }
 
     public function test_long_stay_fees_are_charged_once_or_with_every_month_they_touch(): void
@@ -285,10 +298,10 @@ class QuoteTest extends TestCase
 
         $this->assertSame(['cleaning_fee' => 20000, 'pet_fee' => 40000, 'extra_guest_fee' => 12000], array_intersect_key($this->amounts($quote), array_flip(['cleaning_fee', 'pet_fee', 'extra_guest_fee'])));
         // March + April rent, cleaning once, pets and extra guest for two months.
-        $this->assertSame(470000 + 20000 + 20000 + 6000, $payments[0]['amount']);
-        $this->assertSame(['2027-05-01', 310000 + 10000 + 3000], [$payments[1]['due_date'], $payments[1]['amount']]);
+        $this->assertSame(470000 + 20000 + 20000 + 6000, $payments[1]['amount']);
+        $this->assertSame(['2027-05-01', 310000 + 10000 + 3000], [$payments[2]['due_date'], $payments[2]['amount']]);
         // June 1-14 is a part month, but monthly fees are charged in full.
-        $this->assertSame(['2027-06-01', 140000 + 10000 + 3000], [$payments[2]['due_date'], $payments[2]['amount']]);
+        $this->assertSame(['2027-06-01', 140000 + 10000 + 3000], [$payments[3]['due_date'], $payments[3]['amount']]);
 
         PropertyBookingSettings::where('property_id', $this->property->id)->update(['long_pet_fee_mode' => 'per_pet_per_stay', 'long_cleaning_fee_mode' => 'per_month']);
         $perStay = $this->quote('2027-03-15', '2027-06-15', ['adults' => 3, 'pets' => 2]);
@@ -408,12 +421,12 @@ class QuoteTest extends TestCase
             'internet' => 2000,
             'pet_clean' => 4000,
             'pet_rent' => 5000,
-        ], $this->otherFeeAmounts($payments[0]['items']));
-        $this->assertSame(['parking' => 5000, 'utilities' => 6200, 'internet' => 1000, 'pet_rent' => 2500], $this->otherFeeAmounts($payments[1]['items']));
-        $this->assertSame(['parking' => 5000, 'utilities' => 2800, 'internet' => 1000, 'pet_rent' => 2500], $this->otherFeeAmounts($payments[2]['items']));
+        ], $this->otherFeeAmounts($payments[1]['items']));
+        $this->assertSame(['parking' => 5000, 'utilities' => 6200, 'internet' => 1000, 'pet_rent' => 2500], $this->otherFeeAmounts($payments[2]['items']));
+        $this->assertSame(['parking' => 5000, 'utilities' => 2800, 'internet' => 1000, 'pet_rent' => 2500], $this->otherFeeAmounts($payments[3]['items']));
 
         // Never discounted: 10% of May's rent only.
-        $this->assertSame(31000, $payments[1]['discount']);
+        $this->assertSame(31000, $payments[2]['discount']);
     }
 
     private function tax(string $id, string $name, float $rate, array $subjects, ?int $maxNights = null, string $jurisdictionalName = ''): void
@@ -531,8 +544,8 @@ class QuoteTest extends TestCase
         // 45 nights from 10 March: 22 nights in March, then 8 of April's 23 are
         // within the first 30. No tax on the cleaning fee.
         $quote = $this->quote('2027-03-10', '2027-04-24');
-        $this->assertSame(['state' => 33000], $this->taxAmounts($quote['payments'][0]['items']));
-        $this->assertSame(['state' => 12000], $this->taxAmounts($quote['payments'][1]['items']));
+        $this->assertSame(['state' => 33000], $this->taxAmounts($quote['payments'][1]['items']));
+        $this->assertSame(['state' => 12000], $this->taxAmounts($quote['payments'][2]['items']));
         $this->assertSame(45000, $quote['tax_total']);
 
         $this->assertSame([], $this->quote('2027-03-01', '2027-05-30')['taxes']); // 90 nights
@@ -556,10 +569,11 @@ class QuoteTest extends TestCase
 
         $quote = $this->quote('2027-03-15', '2027-06-15', [], 'SAVE10');
 
-        $this->assertSame(47000, $quote['payments'][0]['discount']); // 10% of March + April rent only
-        $this->assertSame(31000, $quote['payments'][1]['discount']);
-        $this->assertSame(14000, $quote['payments'][2]['discount']);
-        $movingCosts = collect($quote['payments'][0]['items'])->firstWhere('key', 'moving_costs');
+        $this->assertSame(0, $quote['payments'][0]['discount']); // the application fee
+        $this->assertSame(47000, $quote['payments'][1]['discount']); // 10% of March + April rent only
+        $this->assertSame(31000, $quote['payments'][2]['discount']);
+        $this->assertSame(14000, $quote['payments'][3]['discount']);
+        $movingCosts = collect($quote['payments'][1]['items'])->firstWhere('key', 'moving_costs');
         $this->assertFalse($movingCosts['discountable']);
     }
 
@@ -636,5 +650,49 @@ class QuoteTest extends TestCase
         $hidden = Property::factory()->unlisted()->create();
         $this->postJson("/api/properties/{$hidden->id}/quote", ['check_in' => '2026-10-10', 'check_out' => '2026-10-12', 'adults' => 2])
             ->assertNotFound();
+    }
+
+    public function test_the_markup_raises_the_nightly_price_and_everything_worked_out_from_it(): void
+    {
+        $this->settings(['markup_percent' => 12.5, 'cleaning_fee' => 9500]);
+        $this->tax('state', 'State lodging tax', 0.1, ['nightly-rate', 'cleaning-fees']);
+        $this->addPromotion('SAVE10', ['percent_off' => 10]);
+
+        $quote = $this->quote('2026-12-10', '2026-12-13', [], 'SAVE10');
+
+        // $100 nights become $112.50; the cleaning fee isn't raised.
+        $this->assertSame(['accommodation' => 33750, 'cleaning_fee' => 9500], $this->amounts($quote));
+        $this->assertSame(11250, $quote['lines'][0]['average']);
+        $this->assertSame(12.5, $quote['markup_percent']);
+        $this->assertSame(3750, $quote['markup_amount']);
+        // The discount and the tax work on the raised price.
+        $this->assertSame(4325, $quote['discount']['amount']); // 10% of $337.50 + $95
+        $this->assertSame(3893, $quote['tax_total']); // 10% of ($432.50 - $43.25)
+    }
+
+    public function test_long_stay_rent_includes_the_markup(): void
+    {
+        $this->settings(['markup_percent' => 10]);
+
+        $quote = $this->quote('2027-03-01', '2027-04-01');
+
+        $this->assertSame(341000, $quote['rent_months'][0]['amount']); // 31 nights at $110
+        $this->assertSame(31000, $quote['markup_amount']);
+    }
+
+    public function test_guests_see_the_raised_price_but_never_the_markup(): void
+    {
+        $this->settings(['markup_percent' => 10]);
+
+        $this->postJson("/api/properties/{$this->property->id}/quote", ['check_in' => '2026-10-10', 'check_out' => '2026-10-12', 'adults' => 2])
+            ->assertOk()
+            ->assertJsonPath('total', 22000)
+            ->assertJsonMissingPath('markup_percent')
+            ->assertJsonMissingPath('markup_amount');
+
+        $this->getJson("/api/properties/{$this->property->id}/availability?from=2026-10-10&to=2026-10-12")
+            ->assertOk()
+            ->assertJsonPath('days.0.price', 11000)
+            ->assertJsonPath('from_price', 11000);
     }
 }

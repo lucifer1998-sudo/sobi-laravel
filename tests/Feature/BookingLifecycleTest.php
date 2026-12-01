@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\Bookings\BookingLapsed;
+use App\Mail\Bookings\RentReminder;
 use App\Mail\Bookings\ScheduledPaymentFailed;
 use App\Mail\Bookings\StaffBookingAlert;
 use App\Mail\Bookings\VerificationRequest;
@@ -313,6 +314,133 @@ class BookingLifecycleTest extends TestCase
         Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::PAYMENT_FAILED);
 
         $this->actingAs($this->staff)->getJson('/api/a/bookings?attention=payment_failed')->assertJsonPath('total', 1);
+    }
+
+    /** A long stay with one month's rent still to charge. */
+    private function bookingWithRentDue(string $dueDate): Booking
+    {
+        return $this->paidBooking(
+            ['verified_at' => now(), 'status' => Booking::STATUS_BOOKED, 'check_in' => '2026-10-20', 'check_out' => '2026-12-20'],
+            ['kind' => Payment::KIND_RENT, 'due_date' => $dueDate, 'amount' => 245000],
+        );
+    }
+
+    private function rentEmails(): array
+    {
+        return Mail::queued(RentReminder::class)->map(fn (RentReminder $mail) => $mail->stage)->values()->all();
+    }
+
+    public function test_rent_reminders_go_a_week_and_three_days_before_once_each(): void
+    {
+        $booking = $this->bookingWithRentDue('2026-11-01');
+
+        $this->travelTo(Carbon::parse('2026-10-24 14:00')); // 8 days before
+        $this->artisan('bookings:rent-reminders')->assertSuccessful();
+        $this->assertSame([], $this->rentEmails());
+
+        $this->travelTo(Carbon::parse('2026-10-25 14:00')); // a week before
+        $this->artisan('bookings:rent-reminders')->assertSuccessful();
+        $this->artisan('bookings:rent-reminders')->assertSuccessful();
+        $this->assertSame([RentReminder::WEEK], $this->rentEmails());
+
+        $this->travelTo(Carbon::parse('2026-10-29 14:00')); // three days before
+        $this->artisan('bookings:rent-reminders')->assertSuccessful();
+        $this->assertSame([RentReminder::WEEK, RentReminder::DAYS], $this->rentEmails());
+
+        Mail::assertQueued(RentReminder::class, fn ($mail) => $mail->hasTo('ana@example.com') && $mail->locale === 'es');
+        Mail::assertNotQueued(StaffBookingAlert::class);
+        $this->assertNotNull($booking->payments()->where('sequence', 2)->value('reminder_3_sent_at'));
+    }
+
+    public function test_rent_booked_less_than_a_week_ahead_only_gets_the_three_day_reminder(): void
+    {
+        $this->bookingWithRentDue('2026-10-03');
+
+        $this->artisan('bookings:rent-reminders')->assertSuccessful();
+        $this->artisan('bookings:rent-reminders')->assertSuccessful();
+
+        $this->assertSame([RentReminder::DAYS], $this->rentEmails());
+    }
+
+    public function test_failed_rent_is_retried_on_day_3_and_day_5_then_left_to_staff(): void
+    {
+        $booking = $this->bookingWithRentDue('2026-10-01');
+        $this->payOutcome = 'declined';
+        $rent = fn () => $booking->payments()->where('sequence', 2)->first();
+
+        $this->artisan('bookings:charge-due')->assertSuccessful(); // the due date
+        Mail::assertQueued(ScheduledPaymentFailed::class);
+        $this->assertSame(1, $rent()->attempts);
+
+        $this->travelTo(Carbon::parse('2026-10-02 10:00')); // too early to retry
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+        $this->assertSame(1, $rent()->attempts);
+
+        $this->travelTo(Carbon::parse('2026-10-03 10:00')); // day 3, the due date being day 1
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+        $this->assertSame(2, $rent()->attempts);
+        $this->assertSame([RentReminder::OVERDUE], $this->rentEmails());
+
+        $this->travelTo(Carbon::parse('2026-10-05 10:00')); // day 5
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+        $this->assertSame(3, $rent()->attempts);
+        $this->assertSame([RentReminder::OVERDUE, RentReminder::FINAL], $this->rentEmails());
+
+        $this->travelTo(Carbon::parse('2026-10-20 10:00')); // no more automatic attempts
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+        $this->assertSame(3, $rent()->attempts);
+        $this->assertSame(Payment::STATUS_FAILED, $rent()->status);
+        $this->assertSame(Booking::STATUS_BOOKED, $booking->fresh()->status); // staff decide
+
+        $alerts = Mail::queued(StaffBookingAlert::class)->filter(fn ($mail) => $mail->kind === StaffBookingAlert::PAYMENT_FAILED);
+        $this->assertCount(3, $alerts);
+        $this->assertStringContainsString('last automatic attempt', $alerts->last()->render());
+    }
+
+    public function test_a_retry_that_goes_through_marks_the_rent_paid(): void
+    {
+        $booking = $this->bookingWithRentDue('2026-10-01');
+        $this->payOutcome = 'declined';
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+
+        $this->payOutcome = 'paid';
+        $this->travelTo(Carbon::parse('2026-10-03 10:00'));
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+
+        $this->assertSame(Payment::STATUS_PAID, $booking->payments()->where('sequence', 2)->value('status'));
+        $this->assertSame([], $this->rentEmails());
+    }
+
+    public function test_instalments_on_short_stays_are_not_retried(): void
+    {
+        $booking = $this->paidBooking(['verified_at' => now(), 'status' => Booking::STATUS_BOOKED], ['due_date' => '2026-10-01', 'amount' => 20000]);
+        $this->payOutcome = 'declined';
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+
+        $this->travelTo(Carbon::parse('2026-10-03 10:00'));
+        $this->artisan('bookings:charge-due')->assertSuccessful();
+
+        $this->assertSame(1, $booking->payments()->where('sequence', 2)->value('attempts'));
+    }
+
+    public function test_staff_reword_the_rent_reminders_and_guest_emails(): void
+    {
+        $this->actingAs($this->staff)->getJson('/api/a/settings/emails')
+            ->assertJsonPath('*.key', ['verification', 'application_received', 'application_approved', 'booking_confirmed', 'zelle_instructions', 'zelle_rent_due', 'condition_statement', 'condition_statement_signed', 'review_request', 'lapsed', 'payment_failed', 'rent_week', 'rent_days', 'rent_overdue', 'rent_final']);
+        $this->actingAs($this->staff)->getJson('/api/a/settings/emails/rent_week')
+            ->assertJsonPath('sample.{amount}', '$2,450')
+            ->assertJsonMissingPath('sample.{deadline}');
+
+        $this->actingAs($this->staff)->postJson('/api/a/settings/emails/rent_week', [
+            'wording' => ['es' => ['subject' => 'Alquiler {amount} el {due_date}', 'body' => 'Hola {name}']],
+        ])->assertOk();
+
+        $this->bookingWithRentDue('2026-10-08');
+        $this->artisan('bookings:rent-reminders')->assertSuccessful();
+
+        $mail = Mail::queued(RentReminder::class)->first();
+        app()->setLocale('es');
+        $this->assertStringStartsWith('Alquiler $2,450 el ', $mail->envelope()->subject);
     }
 
     public function test_staff_change_the_rules_in_settings(): void

@@ -6,7 +6,6 @@ use App\Http\Traits\HospitableTrait;
 use App\Models\Property;
 use App\Models\PropertyReview;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class SyncPropertyReviewsFromHospitable extends Command
@@ -78,6 +77,7 @@ class SyncPropertyReviewsFromHospitable extends Command
             $this->newLine(2);
         } else {
             $this->error('Please specify either --property=UUID or --all option.');
+
             return Command::FAILURE;
         }
 
@@ -89,6 +89,8 @@ class SyncPropertyReviewsFromHospitable extends Command
         $this->info("Updated: {$totalUpdated}");
         if ($totalErrors > 0) {
             $this->warn("Errors: {$totalErrors}");
+
+            return Command::FAILURE;
         }
 
         return Command::SUCCESS;
@@ -96,10 +98,6 @@ class SyncPropertyReviewsFromHospitable extends Command
 
     /**
      * Sync reviews for a single property.
-     *
-     * @param string $propertyId
-     * @param int $perPage
-     * @return array
      */
     protected function syncPropertyReviews(string $propertyId, int $perPage): array
     {
@@ -116,7 +114,7 @@ class SyncPropertyReviewsFromHospitable extends Command
 
             // Build a map of included guests if present (accumulates across pages)
             $guestsMap = [];
-            
+
             while ($hasMorePages) {
                 $response = $this->getPropertyReviews($propertyId, [
                     'page' => $page,
@@ -124,8 +122,9 @@ class SyncPropertyReviewsFromHospitable extends Command
                     'include' => 'guest',
                 ]);
 
-                if (!$response) {
+                if (! $response) {
                     $this->warn("Failed to fetch reviews for property {$propertyId} on page {$page}");
+                    $errors++;
                     break;
                 }
 
@@ -133,7 +132,7 @@ class SyncPropertyReviewsFromHospitable extends Command
                 $reviews = $response['data'] ?? $response['reviews'] ?? [];
 
                 // If response is directly an array, use it
-                if (is_array($response) && !isset($response['data']) && !isset($response['reviews']) && !isset($response['included'])) {
+                if (is_array($response) && ! isset($response['data']) && ! isset($response['reviews']) && ! isset($response['included'])) {
                     $reviews = $response;
                 }
 
@@ -151,7 +150,7 @@ class SyncPropertyReviewsFromHospitable extends Command
                             $guestsMap[$included['id']] = $included['attributes'] ?? $included;
                         }
                     }
-                    
+
                     // Enrich reviews with guest data from included section if needed
                     foreach ($reviews as &$review) {
                         if (isset($review['relationships']['guest']['data']['id'])) {
@@ -164,15 +163,15 @@ class SyncPropertyReviewsFromHospitable extends Command
                     unset($review); // Break reference
                 }
 
-                if (!is_array($reviews)) {
+                if (! is_array($reviews)) {
                     $this->warn("Invalid reviews format for property {$propertyId} on page {$page}");
                     break;
                 }
 
                 // If we got reviews, add them
-                if (!empty($reviews)) {
+                if (! empty($reviews)) {
                     $allReviews = array_merge($allReviews, $reviews);
-                    $this->line("  Fetched " . count($reviews) . " reviews from page {$page} (Total so far: " . count($allReviews) . ")");
+                    $this->line('  Fetched '.count($reviews)." reviews from page {$page} (Total so far: ".count($allReviews).')');
                 }
 
                 // Determine if there are more pages
@@ -182,7 +181,7 @@ class SyncPropertyReviewsFromHospitable extends Command
                 $meta = $response['meta'] ?? [];
                 $links = $response['links'] ?? [];
 
-                if (!empty($meta)) {
+                if (! empty($meta)) {
                     // Using meta object (Laravel-style pagination)
                     $currentPage = $meta['current_page'] ?? $page;
                     $lastPage = $meta['last_page'] ?? null;
@@ -200,7 +199,7 @@ class SyncPropertyReviewsFromHospitable extends Command
                         // If we got a full page, there might be more
                         $hasMorePages = true;
                     }
-                } elseif (!empty($links)) {
+                } elseif (! empty($links)) {
                     // Using links object (REST-style pagination)
                     $nextLink = $links['next'] ?? null;
                     $hasMorePages = $nextLink !== null;
@@ -226,11 +225,12 @@ class SyncPropertyReviewsFromHospitable extends Command
                 $this->info("  Total reviews fetched for property {$propertyId}: {$totalFetched}");
             } else {
                 $this->line("  No reviews found for property {$propertyId}");
+
                 return [
                     'synced' => 0,
                     'created' => 0,
                     'updated' => 0,
-                    'errors' => 0,
+                    'errors' => $errors,
                 ];
             }
 
@@ -247,14 +247,14 @@ class SyncPropertyReviewsFromHospitable extends Command
                 } catch (\Exception $e) {
                     $errors++;
                     $reviewId = $reviewData['id'] ?? 'unknown';
-                    $errorMsg = "Error syncing review {$reviewId} (index {$index}) for property {$propertyId}: " . $e->getMessage();
+                    $errorMsg = "Error syncing review {$reviewId} (index {$index}) for property {$propertyId}: ".$e->getMessage();
                     Log::warning($errorMsg);
-                    $this->warn("  " . $errorMsg);
+                    $this->warn('  '.$errorMsg);
                 }
             }
         } catch (\Exception $e) {
             $errors++;
-            Log::error("Failed to sync reviews for property {$propertyId}: " . $e->getMessage());
+            Log::error("Failed to sync reviews for property {$propertyId}: ".$e->getMessage());
         }
 
         return [
@@ -267,23 +267,20 @@ class SyncPropertyReviewsFromHospitable extends Command
 
     /**
      * Sync a single review to the database.
-     *
-     * @param string $propertyId
-     * @param array $reviewData
-     * @return array
      */
     protected function syncReview(string $propertyId, array $reviewData): array
     {
         $reviewId = $reviewData['id'] ?? null;
 
-        if (!$reviewId) {
+        if (! $reviewId) {
             throw new \Exception('Review ID is missing');
         }
 
         // Map API data to database attributes
         $reviewAttributes = $this->mapReviewData($propertyId, $reviewData);
 
-        $review = PropertyReview::updateOrCreate(
+        // A review staff deleted stays deleted: it is updated but not restored.
+        $review = PropertyReview::withTrashed()->updateOrCreate(
             ['id' => $reviewId],
             $reviewAttributes
         );
@@ -296,10 +293,6 @@ class SyncPropertyReviewsFromHospitable extends Command
 
     /**
      * Map API review data to database attributes.
-     *
-     * @param string $propertyId
-     * @param array $data
-     * @return array
      */
     protected function mapReviewData(string $propertyId, array $data): array
     {
@@ -309,13 +302,13 @@ class SyncPropertyReviewsFromHospitable extends Command
 
         // Get rating from public section
         $rating = $public['rating'] ?? $data['rating'] ?? null;
-        
+
         // Get rating_platform_original from public section (e.g., "5.00")
         $ratingPlatformOriginal = $public['rating_platform_original'] ?? null;
-        
+
         // Get comment/review text from public section
         $comment = $public['review'] ?? $public['comment'] ?? $data['review'] ?? $data['comment'] ?? null;
-        
+
         // Handle host response (stored as string, not array in API)
         $hostResponse = $public['response'] ?? null;
         $responses = null;
@@ -324,7 +317,7 @@ class SyncPropertyReviewsFromHospitable extends Command
                 [
                     'text' => $hostResponse,
                     'responded_at' => $data['responded_at'] ?? null,
-                ]
+                ],
             ];
         }
 
@@ -363,33 +356,33 @@ class SyncPropertyReviewsFromHospitable extends Command
         $reviewerName = null;
         $reviewerAvatar = null;
         $guestLanguage = null;
-        
+
         if ($guest && is_array($guest)) {
             // Store complete guest data as JSON
             $guestData = $guest;
-            
+
             // Extract name - combine first_name and last_name (as per API structure)
             $firstName = $guest['first_name'] ?? '';
             $lastName = $guest['last_name'] ?? '';
             if ($firstName || $lastName) {
-                $reviewerName = trim($firstName . ' ' . $lastName);
+                $reviewerName = trim($firstName.' '.$lastName);
             } else {
                 // Fallback to other possible name fields
-                $reviewerName = $guest['name'] 
-                    ?? $guest['display_name'] 
+                $reviewerName = $guest['name']
+                    ?? $guest['display_name']
                     ?? $guest['full_name']
                     ?? null;
             }
-            
+
             // Extract avatar - try multiple possible fields
-            $reviewerAvatar = $guest['avatar'] 
-                ?? $guest['avatar_url'] 
-                ?? $guest['picture'] 
+            $reviewerAvatar = $guest['avatar']
+                ?? $guest['avatar_url']
+                ?? $guest['picture']
                 ?? $guest['picture_url']
                 ?? $guest['photo']
                 ?? $guest['photo_url']
                 ?? null;
-            
+
             // Get language from guest
             $guestLanguage = $guest['language'] ?? null;
         } elseif ($guest && is_string($guest)) {

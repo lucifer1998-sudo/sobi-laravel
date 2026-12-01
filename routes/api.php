@@ -23,6 +23,16 @@ Route::middleware('signed')->group(function () {
         ->middleware('throttle:10,1');
 });
 
+// A long stay's condition statement, through the token in its email (or My
+// Bookings): the form reads it, saves drafts, takes photos, then the signature.
+Route::prefix('condition-statements/{token}')->middleware('throttle:60,1')->group(function () {
+    Route::get('/', [\App\Http\Controllers\Api\ConditionStatementFormController::class, 'show']);
+    Route::post('draft', [\App\Http\Controllers\Api\ConditionStatementFormController::class, 'saveDraft']);
+    Route::post('photos', [\App\Http\Controllers\Api\ConditionStatementFormController::class, 'storePhoto']);
+    Route::get('photo', [\App\Http\Controllers\Api\ConditionStatementFormController::class, 'photo']);
+    Route::post('submit', [\App\Http\Controllers\Api\ConditionStatementFormController::class, 'submit']);
+});
+
 // The rental application for a long stay, through the signed link on the
 // booking. Same pattern: the wizard reads the booking, then posts the form.
 Route::middleware('signed')->group(function () {
@@ -120,19 +130,51 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('me/payment-methods', [\App\Http\Controllers\Api\GuestBookingsController::class, 'cards']);
     Route::post('me/payment-methods', [\App\Http\Controllers\Api\GuestBookingsController::class, 'saveCard'])->middleware('throttle:20,1');
     Route::post('me/payment-methods/{paymentMethodId}/delete', [\App\Http\Controllers\Api\GuestBookingsController::class, 'removeCard']);
+    Route::post('me/payment-methods/bank', [\App\Http\Controllers\Api\GuestBookingsController::class, 'bankSetup'])->middleware('throttle:20,1');
     Route::get('me/bookings', [\App\Http\Controllers\Api\GuestBookingsController::class, 'index']);
     Route::get('me/bookings/{reference}', [\App\Http\Controllers\Api\GuestBookingsController::class, 'show']);
     Route::get('me/bookings/{reference}/verification-link', [\App\Http\Controllers\Api\GuestBookingsController::class, 'verificationLink']);
     Route::get('me/bookings/{reference}/application-link', [\App\Http\Controllers\Api\GuestBookingsController::class, 'applicationLink']);
+    // An approved long-stay candidate pays the move-in payment.
+    Route::get('me/bookings/{reference}/move-in', [\App\Http\Controllers\Api\GuestBookingsController::class, 'moveIn']);
+    Route::post('me/bookings/{reference}/move-in', [\App\Http\Controllers\Api\GuestBookingsController::class, 'startMoveIn'])->middleware('throttle:20,1');
+    Route::post('me/bookings/{reference}/move-in/confirm', [\App\Http\Controllers\Api\GuestBookingsController::class, 'confirmMoveIn']);
+    Route::post('me/bookings/{reference}/move-in/zelle', [\App\Http\Controllers\Api\GuestBookingsController::class, 'zelleMoveIn']);
+    // A declined, returned or overdue payment, paid from the link in the email.
+    Route::get('me/bookings/{reference}/payments/{sequence}', [\App\Http\Controllers\Api\GuestBookingsController::class, 'outstanding'])->whereNumber('sequence');
+    Route::post('me/bookings/{reference}/payments/{sequence}', [\App\Http\Controllers\Api\GuestBookingsController::class, 'payOutstanding'])->whereNumber('sequence')->middleware('throttle:20,1');
+    Route::post('me/bookings/{reference}/payments/{sequence}/confirm', [\App\Http\Controllers\Api\GuestBookingsController::class, 'confirmOutstanding'])->whereNumber('sequence');
+    Route::post('me/bookings/{reference}/payment-method', [\App\Http\Controllers\Api\GuestBookingsController::class, 'changePaymentMethod']);
+    Route::get('me/bookings/{reference}/review', [\App\Http\Controllers\Api\GuestBookingsController::class, 'review']);
+    Route::post('me/bookings/{reference}/review', [\App\Http\Controllers\Api\GuestBookingsController::class, 'storeReview'])->middleware('throttle:10,1');
     Route::post('bookings', [\App\Http\Controllers\Api\GuestBookingsController::class, 'store'])->middleware('throttle:20,1');
     Route::post('bookings/{reference}/confirm', [\App\Http\Controllers\Api\GuestBookingsController::class, 'confirm']);
 
     Route::prefix('a/settings')->middleware('role.any:owner,staff')->group(function () {
         Route::get('rules', [\App\Http\Controllers\Api\SettingsController::class, 'rules']);
         Route::post('rules', [\App\Http\Controllers\Api\SettingsController::class, 'updateRules']);
+        Route::get('payments', [\App\Http\Controllers\Api\SettingsController::class, 'payments']);
+        Route::post('payments', [\App\Http\Controllers\Api\SettingsController::class, 'updatePayments']);
         Route::get('emails', [\App\Http\Controllers\Api\SettingsController::class, 'emails']);
         Route::get('emails/{key}', [\App\Http\Controllers\Api\SettingsController::class, 'email']);
         Route::post('emails/{key}', [\App\Http\Controllers\Api\SettingsController::class, 'updateEmail']);
+    });
+
+    Route::prefix('/a')->middleware('role.any:owner,staff')->group(function () {
+        Route::get('condition-statements', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'index']);
+        Route::get('condition-statements/{id}', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'show'])->whereNumber('id');
+        Route::get('condition-statements/{id}/file', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'file'])->whereNumber('id');
+        Route::get('condition-statements/{id}/pdf', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'pdf'])->whereNumber('id');
+        Route::post('condition-statements/{id}/countersign', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'countersign'])->whereNumber('id');
+        Route::delete('condition-statements/{id}', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'destroy'])->whereNumber('id');
+        Route::post('bookings/{bookingId}/condition-statement', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'send'])->whereNumber('bookingId');
+        Route::get('listings/{propertyId}/condition-statement', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'template']);
+        Route::get('listings/{propertyId}/reviews', [\App\Http\Controllers\Api\ReviewsController::class, 'index']);
+        Route::post('listings/{propertyId}/reviews/sync', [\App\Http\Controllers\Api\ReviewsController::class, 'sync'])->middleware('throttle:6,1');
+        Route::post('reviews/{id}', [\App\Http\Controllers\Api\ReviewsController::class, 'update']);
+        Route::post('reviews/{id}/reply', [\App\Http\Controllers\Api\ReviewsController::class, 'reply']);
+        Route::delete('reviews/{id}', [\App\Http\Controllers\Api\ReviewsController::class, 'destroy']);
+        Route::post('listings/{propertyId}/condition-statement', [\App\Http\Controllers\Api\ConditionStatementsController::class, 'saveTemplate']);
     });
 
     Route::prefix('/a/bookings')->group(function () {
@@ -144,8 +186,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('{id}', [\App\Http\Controllers\Api\BookingsController::class, 'show'])->whereNumber('id');
         Route::post('{id}/{action}', [\App\Http\Controllers\Api\BookingsController::class, 'action'])
             ->whereNumber('id')
-            ->whereIn('action', ['accept', 'reject', 'verify', 'cancel', 'mark-refunded', 'mark-deposit-returned', 'resend-verification']);
+            ->whereIn('action', ['accept', 'reject', 'verify', 'cancel', 'mark-refunded', 'mark-deposit-returned', 'resend-verification', 'resend-payment-link']);
         Route::get('{id}/documents/{documentId}', [\App\Http\Controllers\Api\BookingsController::class, 'document'])->whereNumber(['id', 'documentId']);
+        Route::get('{id}/cancellation-refund', [\App\Http\Controllers\Api\BookingsController::class, 'cancellationRefund'])->whereNumber('id');
+        Route::post('{id}/payments/{sequence}/mark-paid', [\App\Http\Controllers\Api\BookingsController::class, 'markPaymentPaid'])->whereNumber(['id', 'sequence']);
     });
 
     Route::prefix('/a/leases')->group(function () {

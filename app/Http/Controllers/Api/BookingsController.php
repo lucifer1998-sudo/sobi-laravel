@@ -8,11 +8,14 @@ use App\Jobs\CreateHospitableReservation;
 use App\Models\BlockedDate;
 use App\Models\Booking;
 use App\Models\CalendarDay;
+use App\Models\Payment;
 use App\Models\Property;
 use App\Services\Availability;
 use App\Services\BookingApplication;
 use App\Services\BookingLifecycle;
 use App\Services\BookingVerification;
+use App\Services\CancellationRefund;
+use App\Services\CandidatePayment;
 use App\Services\HospitableWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -63,6 +66,9 @@ class BookingsController extends Controller
         if ($request->filled('attention')) {
             $kinds = array_filter(explode(',', $request->attention));
             $query->where(function ($attention) use ($kinds) {
+                if (in_array('application_to_review', $kinds, true)) {
+                    $attention->orWhere('status', Booking::STATUS_APPLIED);
+                }
                 if (in_array('id_to_review', $kinds, true)) {
                     $attention->orWhere(fn ($q) => $q->whereNotNull('verification_submitted_at')->whereNull('verified_at')->whereIn('status', Booking::HOLDING_STATUSES));
                 }
@@ -282,7 +288,37 @@ class BookingsController extends Controller
      * and the other channels are managed in Hospitable and can't be changed
      * here.
      */
-    public function action(int $id, string $action): JsonResponse
+    /**
+     * Staff record a payment that arrived outside Stripe, by Zelle. For a
+     * long stay's move-in payment this books the stay.
+     */
+    public function markPaymentPaid(int $id, int $sequence, CandidatePayment $candidates): JsonResponse
+    {
+        $this->authorizeStaff();
+
+        $booking = Booking::with('property')->findOrFail($id);
+        $payment = $booking->payments()->where('sequence', $sequence)->firstOrFail();
+
+        if (! in_array($payment->status, [Payment::STATUS_SCHEDULED, Payment::STATUS_FAILED, Payment::STATUS_AWAITING_ZELLE], true)) {
+            abort(422, 'This payment is already paid or on its way through Stripe.');
+        }
+
+        $candidates->markPaid($booking, $payment);
+
+        return response()->json($this->detail($booking->fresh(['property'])));
+    }
+
+    /**
+     * What the cancellation policy suggests refunding if staff cancel today.
+     */
+    public function cancellationRefund(int $id, CancellationRefund $refunds): JsonResponse
+    {
+        $this->authorizeStaff();
+
+        return response()->json($refunds->suggest(Booking::with('property')->findOrFail($id)));
+    }
+
+    public function action(Request $request, int $id, string $action): JsonResponse
     {
         $this->authorizeStaff();
 
@@ -293,6 +329,22 @@ class BookingsController extends Controller
         }
 
         $open = in_array($booking->status, Booking::HOLDING_STATUSES, true);
+
+        // A long-stay candidate: approving charges the move-in payment (or
+        // emails the guest a link), and only then are the dates taken.
+        if ($action === 'accept' && $booking->isCandidate()) {
+            if ($booking->needsRentalApplication() && ! $booking->rentalApplications()->exists()) {
+                abort(422, 'The guest has not sent their rental application yet. Copy the link from this page and send it to them.');
+            }
+            app(CandidatePayment::class)->approve($booking);
+
+            return response()->json($this->detail($booking->fresh(['property'])));
+        }
+        if ($action === 'resend-payment-link') {
+            app(CandidatePayment::class)->resendPaymentLink($booking);
+
+            return response()->json($this->detail($booking->fresh(['property'])));
+        }
 
         if ($action === 'accept') {
             if ($booking->status !== Booking::STATUS_PENDING_REVIEW) {
@@ -324,12 +376,22 @@ class BookingsController extends Controller
             }
             $booking->deposit_refunded_at = now();
         } elseif ($action === 'resend-verification') {
-            if ($booking->source !== Booking::SOURCE_SOBI || ! $open || $booking->verified_at) {
+            if ($booking->source !== Booking::SOURCE_SOBI || ! $booking->isOpen() || $booking->verified_at) {
                 abort(422, 'This booking does not need verifying.');
             }
-            app(BookingVerification::class)->sendRequest($booking);
+            // Candidates have no verification deadline, so they get the application email again.
+            if ($booking->isCandidate()) {
+                app(BookingVerification::class)->sendApplicationReceived($booking);
+            } else {
+                app(BookingVerification::class)->sendRequest($booking);
+            }
 
             return response()->json($this->detail($booking->fresh(['property'])));
+        } elseif ($action === 'reject' && $booking->isCandidate()) {
+            // The application fee is kept, so there is nothing to refund.
+            $booking->status = Booking::STATUS_CANCELLED;
+            $booking->cancelled_at = now();
+            $booking->payment_hold_until = null;
         } elseif ($action === 'reject' || $action === 'cancel') {
             if (! $open) {
                 abort(422, 'This booking is already closed.');
@@ -342,6 +404,14 @@ class BookingsController extends Controller
             // Turned down, so the guest gets everything back but Stripe's fees.
             if ($action === 'reject') {
                 $booking->refund_due = app(BookingLifecycle::class)->refundDue($booking, 0);
+            }
+            // Cancelling: staff confirm the amount, which the dialog starts at
+            // the cancellation policy's suggestion. Nothing is refunded by Sobi.
+            if ($action === 'cancel') {
+                $validated = $request->validate([
+                    'refund_due' => 'nullable|integer|min:0|max:'.$booking->amountPaid(),
+                ]);
+                $booking->refund_due = $validated['refund_due'] ?? null;
             }
         } else {
             abort(404);
@@ -453,6 +523,9 @@ class BookingsController extends Controller
     {
         $labels = [];
 
+        if ($booking->status === Booking::STATUS_APPLIED) {
+            $labels[] = 'application_to_review';
+        }
         if ($booking->verification_submitted_at && ! $booking->verified_at && in_array($booking->status, Booking::HOLDING_STATUSES, true)) {
             $labels[] = 'id_to_review';
         }
@@ -467,6 +540,32 @@ class BookingsController extends Controller
         }
 
         return $labels;
+    }
+
+    /**
+     * Other long-stay applications for overlapping dates on this listing or
+     * a linked one, so staff can compare candidates.
+     */
+    private function otherCandidates(Booking $booking): array
+    {
+        return Booking::whereIn('property_id', array_merge([$booking->property_id], $booking->property?->linkedPropertyIds() ?? []))
+            ->whereKeyNot($booking->id)
+            ->whereIn('status', [...Booking::CANDIDATE_STATUSES, Booking::STATUS_BOOKED])
+            ->where('check_in', '<', $booking->check_out->toDateString())
+            ->where('check_out', '>', $booking->check_in->toDateString())
+            ->orderBy('created_at')
+            ->get()
+            ->map(fn (Booking $other) => [
+                'id' => $other->id,
+                'reference' => $other->reference,
+                'guest_name' => $other->guest_name,
+                'status' => $other->status,
+                'check_in' => $other->check_in->toDateString(),
+                'check_out' => $other->check_out->toDateString(),
+                'verified' => $other->verified_at !== null,
+                'has_application' => $other->rentalApplications()->exists(),
+            ])
+            ->all();
     }
 
     private function detail(Booking $booking): array
@@ -517,9 +616,25 @@ class BookingsController extends Controller
             ]),
             'needs_application' => $booking->needsRentalApplication(),
             'rental_application' => $this->rentalApplication($booking),
-            'application_url' => $booking->needsRentalApplication() && in_array($booking->status, Booking::HOLDING_STATUSES, true)
+            'application_url' => $booking->needsRentalApplication() && $booking->isOpen()
                 ? app(BookingApplication::class)->applyUrl($booking)
                 : null,
+            'is_candidate' => $booking->isCandidate(),
+            'payment_method_type' => $booking->payment_method_type,
+            'condition_statement' => $booking->conditionStatement ? [
+                'id' => $booking->conditionStatement->id,
+                'emailed_at' => $booking->conditionStatement->emailed_at,
+                'submitted_at' => $booking->conditionStatement->submitted_at,
+                'signed_at' => $booking->conditionStatement->signed_at,
+                'flagged' => count($booking->conditionStatement->flagged()),
+            ] : null,
+            'approval_expires_at' => $booking->approval_expires_at,
+            'payment_hold_until' => $booking->payment_hold_until,
+            // What the guest opens to pay once approved (they sign in first).
+            'payment_url' => $booking->status === Booking::STATUS_APPROVED
+                ? rtrim((string) config('services.frontend.url'), '/')."/bookings/{$booking->reference}/pay"
+                : null,
+            'other_candidates' => $booking->isCandidate() || $booking->status === Booking::STATUS_DATES_TAKEN ? $this->otherCandidates($booking) : [],
             'amount_paid' => $booking->amountPaid(),
             'refund_due' => $booking->refund_due,
             'refunded_at' => $booking->refunded_at,

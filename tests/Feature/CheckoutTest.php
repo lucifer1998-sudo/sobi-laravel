@@ -71,6 +71,11 @@ class CheckoutTest extends TestCase
                 return $paymentMethodId === 'pm_guest_card';
             }
 
+            public function paymentMethodType(string $paymentMethodId): string
+            {
+                return str_starts_with($paymentMethodId, 'pm_bank') ? 'us_bank_account' : 'card';
+            }
+
             public function invoiceFor(Booking $booking, Payment $payment, bool $applyDiscount): array
             {
                 $this->test->stripeCalls[] = "invoice:{$payment->sequence}:{$payment->amount}";
@@ -208,21 +213,22 @@ class CheckoutTest extends TestCase
         $this->assertNotContains('remove:pm_guest_card', $this->stripeCalls);
     }
 
-    public function test_a_long_stay_waits_for_review_keeps_the_card_and_schedules_later_payments(): void
+    public function test_a_long_stay_is_an_application_that_keeps_the_card_and_leaves_the_dates_open(): void
     {
-        // 1 Feb to 8 Mar 2027 is rented by the month: February now, March 1-7 on 1 March.
-        $this->checkout(['check_in' => '2027-02-01', 'check_out' => '2027-03-08'])->assertCreated();
+        // 1 Feb to 8 Mar 2027 is rented by the month. No application fee is set
+        // on this listing, so nothing is charged at checkout.
+        $this->checkout(['check_in' => '2027-02-01', 'check_out' => '2027-03-08'])
+            ->assertCreated()
+            ->assertJsonPath('booking.status', Booking::STATUS_APPLIED)
+            ->assertJsonPath('client_secret', null);
         $booking = Booking::firstOrFail();
 
-        $this->invoiceStatus = 'paid';
-        $this->actingAs($this->guest)->postJson("/api/bookings/{$booking->reference}/confirm")
-            ->assertJsonPath('status', Booking::STATUS_PENDING_REVIEW);
-
-        $scheduled = $booking->payments()->where('status', Payment::STATUS_SCHEDULED)->get();
-        $this->assertCount(1, $scheduled);
-        $this->assertSame('2027-03-01', $scheduled->first()->due_date->toDateString());
-        $this->assertSame('rent', $scheduled->first()->kind);
+        $this->assertSame(['application', 'move_in', 'rent'], $booking->payments()->orderBy('sequence')->pluck('kind')->all());
+        $this->assertSame('2027-03-01', $booking->payments()->where('kind', 'rent')->first()->due_date->toDateString());
+        $this->assertSame([], array_filter($this->stripeCalls, fn ($call) => str_starts_with($call, 'invoice:')));
         $this->assertNotContains('remove:pm_guest_card', $this->stripeCalls);
+        // Candidates don't hold the dates.
+        $this->assertTrue($this->datesAreFree('2027-02-01', '2027-03-08'));
     }
 
     public function test_an_unpaid_invoice_leaves_the_booking_waiting(): void

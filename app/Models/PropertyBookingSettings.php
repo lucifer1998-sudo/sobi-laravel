@@ -27,6 +27,7 @@ class PropertyBookingSettings extends Model
     protected $fillable = [
         'property_id',
         'acceptance_mode',
+        'markup_percent',
         'cleaning_fee',
         'cleaning_fee_mode',
         'pet_fee',
@@ -46,6 +47,9 @@ class PropertyBookingSettings extends Model
         'long_extra_guest_threshold',
         'long_other_fees',
         'payment_terms',
+        'payment_methods',
+        'cancellation_policy',
+        'long_cancellation_policy',
     ];
 
     /**
@@ -54,6 +58,7 @@ class PropertyBookingSettings extends Model
     protected function casts(): array
     {
         return [
+            'markup_percent' => 'float',
             'cleaning_fee' => 'integer',
             'pet_fee' => 'integer',
             'extra_guest_fee' => 'integer',
@@ -68,6 +73,9 @@ class PropertyBookingSettings extends Model
             'other_fees' => 'array',
             'long_other_fees' => 'array',
             'payment_terms' => 'array',
+            'payment_methods' => 'array',
+            'cancellation_policy' => 'array',
+            'long_cancellation_policy' => 'array',
         ];
     }
 
@@ -87,6 +95,7 @@ class PropertyBookingSettings extends Model
         return new static([
             'property_id' => $property->id,
             'acceptance_mode' => Setting::get('acceptance_mode'),
+            'markup_percent' => 0,
             'cleaning_fee' => 0,
             'cleaning_fee_mode' => 'per_stay',
             'pet_fee' => 0,
@@ -132,6 +141,55 @@ class PropertyBookingSettings extends Model
         }
 
         return $merged;
+    }
+
+    // Zelle is only offered on stays at least this long.
+    public const ZELLE_MIN_NIGHTS = 60;
+
+    /**
+     * How a stay of this many nights can be paid. Cards (and with them Apple
+     * Pay and Google Pay) always; ACH and Zelle where the listing allows.
+     *
+     * @return array{card: bool, ach: bool, zelle: bool}
+     */
+    public function paymentOptions(int $nights): array
+    {
+        $isLong = $nights >= config('booking.long_stay_nights');
+        $allowed = $this->payment_methods[$isLong ? 'long' : 'short'] ?? [];
+
+        return [
+            'card' => true,
+            'ach' => (bool) ($allowed['ach'] ?? false),
+            'zelle' => $isLong && $nights >= self::ZELLE_MIN_NIGHTS && (bool) ($allowed['zelle'] ?? false),
+        ];
+    }
+
+    /**
+     * A night's price as guests see and pay it: Hospitable's price plus the
+     * listing's markup. Staff screens show Hospitable's price.
+     */
+    public function guestPrice(int $cents): int
+    {
+        return (int) round($cents * (1 + $this->markup_percent / 100));
+    }
+
+    /**
+     * The cancellation policy for a short or long stay, with a preset's rules
+     * written out, so whoever reads it (the listing page, a booking's copy)
+     * doesn't need the presets.
+     *
+     * @return array{preset: string, rules: array<int, array{days_before: int, refund_percent: int}>}
+     */
+    public function cancellationPolicy(string $stayLength): array
+    {
+        $saved = $stayLength === 'long' ? $this->long_cancellation_policy : $this->cancellation_policy;
+        $preset = $saved['preset'] ?? config("booking.default_cancellation.{$stayLength}");
+
+        if ($preset === 'custom') {
+            return ['preset' => 'custom', 'rules' => $saved['rules'] ?? []];
+        }
+
+        return ['preset' => $preset, 'rules' => config("booking.cancellation_presets.{$preset}", [])];
     }
 
     public function property(): BelongsTo

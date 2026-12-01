@@ -272,7 +272,7 @@ class RentalApplicationsController extends Controller
     {
         $booking = Booking::with('property:id,name')->where('reference', $reference)->firstOrFail();
 
-        if (! $booking->needsRentalApplication() || ! in_array($booking->status, Booking::HOLDING_STATUSES, true)) {
+        if (! $booking->needsRentalApplication() || ! $booking->isOpen()) {
             abort(410, __('messages.application_link_closed'));
         }
 

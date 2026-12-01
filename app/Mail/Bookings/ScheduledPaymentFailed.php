@@ -6,8 +6,9 @@ use App\Models\Booking;
 use App\Models\Payment;
 
 /**
- * A scheduled installment or month's rent was declined. There is no
- * self-service card update yet, so the guest is asked to get in touch.
+ * A scheduled installment or month's rent was declined on its due date, or a
+ * bank debit (ACH) was returned. The button opens a page where the guest pays
+ * it another way. The wording is editable in Settings, Emails.
  */
 class ScheduledPaymentFailed extends BookingMail
 {
@@ -18,19 +19,19 @@ class ScheduledPaymentFailed extends BookingMail
 
     protected function message(): array
     {
+        $wording = $this->editableWording('payment_failed', [
+            '{amount}' => $this->money($this->payment->amount),
+            // A first payment has no due date: it was due when the stay was booked.
+            '{due_date}' => $this->day($this->payment->due_date ?? $this->payment->created_at),
+        ]);
+
         return [
-            'subject' => __('emails.bookings.payment_failed.subject', ['reference' => $this->booking->reference]),
+            'subject' => $wording['subject'],
             'badge' => __('emails.bookings.payment_failed.badge'),
             'heading' => __('emails.bookings.payment_failed.heading'),
-            'paragraphs' => [
-                __('emails.bookings.payment_failed.body', ['amount' => $this->money($this->payment->amount)]),
-            ],
-            'details' => [
-                __('emails.bookings.reference') => $this->booking->reference,
-                __('emails.bookings.listing') => $this->booking->property->name,
-                __('emails.bookings.dates') => $this->stayDates(),
-            ],
-            'button' => null,
+            'paragraphs' => $wording['paragraphs'],
+            'details' => $this->stayDetails(),
+            'button' => ['url' => $this->payUrl($this->payment), 'label' => __('emails.bookings.pay_now')],
             'footnote' => __('emails.bookings.reply_for_help'),
         ];
     }

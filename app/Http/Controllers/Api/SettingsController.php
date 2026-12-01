@@ -24,12 +24,42 @@ class SettingsController extends Controller
         $validated = $request->validate([
             'verification_hours' => 'required|integer|min:1|max:168',
             'non_refundable_percent' => 'required|integer|min:0|max:100',
+            'approval_hours' => 'sometimes|required|integer|min:1|max:720',
         ]);
 
         Setting::put('verification_hours', (int) $validated['verification_hours']);
         Setting::put('non_refundable_percent', (int) $validated['non_refundable_percent']);
+        if (isset($validated['approval_hours'])) {
+            Setting::put('approval_hours', (int) $validated['approval_hours']);
+        }
 
         return response()->json($this->currentRules());
+    }
+
+    /**
+     * The business's Zelle details, shown to guests who choose to pay a long
+     * stay by Zelle. One set for every listing.
+     */
+    public function payments(): JsonResponse
+    {
+        return response()->json(Setting::get('zelle') ?? ['recipient' => '', 'handle' => '', 'note' => '']);
+    }
+
+    public function updatePayments(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'recipient' => 'nullable|string|max:120',
+            'handle' => 'nullable|string|max:120',
+            'note' => 'nullable|string|max:500',
+        ]);
+
+        Setting::put('zelle', [
+            'recipient' => trim((string) ($validated['recipient'] ?? '')),
+            'handle' => trim((string) ($validated['handle'] ?? '')),
+            'note' => trim((string) ($validated['note'] ?? '')),
+        ]);
+
+        return $this->payments();
     }
 
     /**
@@ -106,6 +136,7 @@ class SettingsController extends Controller
         return [
             'verification_hours' => (int) Setting::get('verification_hours'),
             'non_refundable_percent' => (int) Setting::get('non_refundable_percent'),
+            'approval_hours' => (int) Setting::get('approval_hours'),
         ];
     }
 
@@ -118,8 +149,8 @@ class SettingsController extends Controller
             $wording[$locale] = [
                 'subject' => $saved[$locale]['subject'] ?? '',
                 'body' => $saved[$locale]['body'] ?? '',
-                'default_subject' => trans($email['default_subject'], [], $locale),
-                'default_body' => trans($email['default_body'], [], $locale),
+                'default_subject' => trans($email['lang'].'.subject', [], $locale),
+                'default_body' => trans($email['lang'].'.body', [], $locale),
             ];
         }
 
@@ -132,14 +163,10 @@ class SettingsController extends Controller
             'placeholders' => $email['placeholders'],
             'wording' => $wording,
             // Shown in the preview, so the wording can be read with real-looking values.
-            'sample' => [
-                '{name}' => 'Ana Silva',
-                '{reference}' => 'SOBI-7K2QXM',
-                '{listing}' => '437 Chelsea St',
-                '{dates}' => '12 Nov 2026 - 15 Nov 2026',
-                '{deadline}' => '13 Nov 2026, 14:00',
-                '{hours}' => (string) Setting::get('verification_hours'),
-            ],
+            'sample' => array_intersect_key(
+                EditableEmails::SAMPLE + ['{hours}' => (string) Setting::get('verification_hours')],
+                $email['placeholders'],
+            ),
         ];
     }
 }

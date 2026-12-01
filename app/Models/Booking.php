@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Str;
 
 class Booking extends Model
@@ -37,6 +38,26 @@ class Booking extends Model
     public const STATUS_EXPIRED = 'expired';
 
     public const STATUS_CONFLICT = 'conflict';
+
+    // Long stays start as applications (candidates). The dates stay open
+    // until an approved candidate pays the move-in payment.
+    public const STATUS_APPLIED = 'applied';
+
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_APPROVAL_LAPSED = 'approval_lapsed';
+
+    // Another candidate paid for these dates first.
+    public const STATUS_DATES_TAKEN = 'dates_taken';
+
+    /**
+     * Candidates still in the running. They don't hold the dates.
+     */
+    public const CANDIDATE_STATUSES = [
+        self::STATUS_APPLIED,
+        self::STATUS_APPROVED,
+        self::STATUS_APPROVAL_LAPSED,
+    ];
 
     /**
      * Statuses that keep the nights off the market. Cancelled, expired and
@@ -80,6 +101,9 @@ class Booking extends Model
         'status',
         'acceptance',
         'accepted_at',
+        'approval_expires_at',
+        'review_requested_at',
+        'payment_hold_until',
         'verified_at',
         'expires_at',
         'cancelled_at',
@@ -92,6 +116,7 @@ class Booking extends Model
         'price_breakdown',
         'stay_type',
         'stripe_payment_method_id',
+        'payment_method_type',
         'stripe_promotion_code_id',
         'stripe_coupon_id',
         'save_card',
@@ -116,6 +141,9 @@ class Booking extends Model
             'verified_at' => 'datetime',
             'expires_at' => 'datetime',
             'accepted_at' => 'datetime',
+            'approval_expires_at' => 'datetime',
+            'review_requested_at' => 'datetime',
+            'payment_hold_until' => 'datetime',
             'cancelled_at' => 'datetime',
             'terms_accepted_at' => 'datetime',
             'verification_requested_at' => 'datetime',
@@ -176,6 +204,21 @@ class Booking extends Model
     /**
      * Long stays need a rental application before they can be accepted.
      */
+    /**
+     * Still going: holding its dates, or a long-stay candidate. The guest can
+     * send their ID and rental application while it is.
+     */
+    public function isOpen(): bool
+    {
+        return in_array($this->status, self::HOLDING_STATUSES, true)
+            || in_array($this->status, self::CANDIDATE_STATUSES, true);
+    }
+
+    public function isCandidate(): bool
+    {
+        return in_array($this->status, self::CANDIDATE_STATUSES, true);
+    }
+
     public function needsRentalApplication(): bool
     {
         if ($this->source === self::SOURCE_HOSPITABLE) {
@@ -191,6 +234,16 @@ class Booking extends Model
     public function amountPaid(): int
     {
         return (int) $this->payments()->where('status', Payment::STATUS_PAID)->sum('amount');
+    }
+
+    public function review(): HasOne
+    {
+        return $this->hasOne(PropertyReview::class);
+    }
+
+    public function conditionStatement(): HasOne
+    {
+        return $this->hasOne(ConditionStatement::class);
     }
 
     public function payments(): HasMany
@@ -220,9 +273,17 @@ class Booking extends Model
     {
         return $query->where(function (Builder $statuses) {
             $statuses->whereIn('status', self::HOLDING_STATUSES)
+                // A short stay being paid for. A long-stay application fee
+                // being paid doesn't hold anything: candidates share the dates.
                 ->orWhere(function (Builder $awaiting) {
                     $awaiting->where('status', self::STATUS_AWAITING_PAYMENT)
-                        ->where('expires_at', '>', now());
+                        ->where('expires_at', '>', now())
+                        ->where(fn (Builder $type) => $type->whereNull('stay_type')->orWhere('stay_type', '!=', 'monthly'));
+                })
+                // An approved candidate in the middle of paying the move-in payment.
+                ->orWhere(function (Builder $paying) {
+                    $paying->where('status', self::STATUS_APPROVED)
+                        ->where('payment_hold_until', '>', now());
                 });
         })
             ->where('check_in', '<', $checkOut)
