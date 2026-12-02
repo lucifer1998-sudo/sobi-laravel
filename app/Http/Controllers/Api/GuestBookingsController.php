@@ -335,7 +335,7 @@ class GuestBookingsController extends Controller
 
     private function format(Booking $booking): array
     {
-        $booking->loadMissing(['property:id,name,address_city,address_state', 'payments']);
+        $booking->loadMissing(['property:id,name,address_city,address_state', 'property.images' => fn ($images) => $images->orderByDesc('is_primary')->orderBy('order'), 'payments']);
 
         return [
             'reference' => $booking->reference,
@@ -345,6 +345,7 @@ class GuestBookingsController extends Controller
                 'name' => $booking->property->name,
                 'city' => $booking->property->address_city,
                 'state' => $booking->property->address_state,
+                'image' => $booking->property->images->first()?->url,
             ],
             'check_in' => $booking->check_in->toDateString(),
             'check_out' => $booking->check_out->toDateString(),

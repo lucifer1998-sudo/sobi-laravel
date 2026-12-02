@@ -24,7 +24,14 @@ abstract class BookingMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
-    public function __construct(public Booking $booking) {}
+    public function __construct(public Booking $booking)
+    {
+        // Sent straight away rather than left for the queue worker, which
+        // only runs once a minute from cron on the shared host and has been
+        // unreliable there. Callers still use ->queue(), so this is the one
+        // place to change it back.
+        $this->onConnection('sync');
+    }
 
     /**
      * @return array{subject: string, badge: ?string, heading: string, paragraphs: array<int, string>, details: array<string, string>, button: ?array{url: string, label: string}, footnote: ?string}

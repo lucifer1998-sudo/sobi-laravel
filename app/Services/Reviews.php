@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Mail\Bookings\ReviewRequest;
+use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\PropertyReview;
 use App\Models\User;
@@ -83,7 +84,7 @@ class Reviews
         // Airbnb shows the guest's first name only.
         $firstName = Str::before(trim((string) ($user->name ?: $booking->guest_name)), ' ');
 
-        return PropertyReview::create([
+        $review = PropertyReview::create([
             'id' => (string) Str::uuid(),
             'property_id' => $booking->property_id,
             'booking_id' => $booking->id,
@@ -95,6 +96,24 @@ class Reviews
             'reviewed_at' => now(),
             'can_respond' => true,
         ] + $this->fields($data));
+
+        $this->tellStaff($booking, $review);
+
+        return $review;
+    }
+
+    private function tellStaff(Booking $booking, PropertyReview $review): void
+    {
+        $adminEmail = config('mail.admin_address');
+        if (! $adminEmail) {
+            return;
+        }
+
+        try {
+            Mail::to($adminEmail)->queue(new StaffBookingAlert($booking->loadMissing('property'), StaffBookingAlert::REVIEW_POSTED, review: $review));
+        } catch (\Throwable $e) {
+            Log::error('Could not email staff about a review', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
+        }
     }
 
     public function update(PropertyReview $review, array $data): PropertyReview
@@ -179,7 +198,7 @@ class Reviews
         $rules = [
             'rating' => 'required|integer|min:1|max:5',
             'categories' => 'required|array',
-            'comment' => 'required|string|min:10|max:2000',
+            'comment' => 'required|string|max:2000',
             'private_feedback' => 'nullable|string|max:2000',
         ];
         foreach (self::CATEGORIES as $category) {

@@ -4,11 +4,13 @@ namespace App\Mail\Bookings;
 
 use App\Models\Booking;
 use App\Models\Payment;
+use App\Models\PropertyReview;
 
 /**
  * Tells staff a booking needs them: ID documents to review, a refund to make
- * in Stripe, or a scheduled payment that failed. English, like the other
- * staff notifications.
+ * in Stripe, or a scheduled payment that failed. A new guest review is sent
+ * here too, as news rather than a task. English, like the other staff
+ * notifications.
  */
 class StaffBookingAlert extends BookingMail
 {
@@ -28,7 +30,9 @@ class StaffBookingAlert extends BookingMail
 
     public const STATEMENT_SUBMITTED = 'statement_submitted';
 
-    public function __construct(Booking $booking, public string $kind, public ?Payment $payment = null)
+    public const REVIEW_POSTED = 'review_posted';
+
+    public function __construct(Booking $booking, public string $kind, public ?Payment $payment = null, public ?PropertyReview $review = null)
     {
         parent::__construct($booking);
     }
@@ -36,6 +40,10 @@ class StaffBookingAlert extends BookingMail
     protected function message(): array
     {
         $booking = $this->booking;
+        if ($this->kind === self::REVIEW_POSTED) {
+            return $this->reviewMessage();
+        }
+
         $details = [
             'Booking' => $booking->reference,
             'Guest' => trim(($booking->guest_name ?? '').' '.($booking->guest_email ? "({$booking->guest_email})" : '')),
@@ -96,6 +104,40 @@ class StaffBookingAlert extends BookingMail
             'paragraphs' => [$paragraph],
             'details' => $details,
             'button' => ['url' => $this->adminUrl(), 'label' => 'Open the booking'],
+            'footnote' => null,
+        ];
+    }
+
+    /**
+     * The review in full, private note included, with a link to the listing's
+     * Testimonials where staff can reply or remove it.
+     */
+    private function reviewMessage(): array
+    {
+        $booking = $this->booking;
+        $review = $this->review;
+        $details = [
+            'Booking' => $booking->reference,
+            'Guest' => trim(($booking->guest_name ?? '').' '.($booking->guest_email ? "({$booking->guest_email})" : '')),
+            'Listing' => $booking->property->name,
+            'Dates' => $this->stayDates(),
+            'Rating' => "{$review->rating} out of 5",
+            'Review' => (string) $review->comment,
+        ];
+        if (trim((string) $review->private_feedback) !== '') {
+            $details['Private note'] = $review->private_feedback;
+        }
+
+        return [
+            'subject' => "New review ({$review->rating}/5): {$booking->property->name}",
+            'badge' => 'New review',
+            'heading' => 'A guest reviewed their stay',
+            'paragraphs' => ['It is already live on the listing. You can reply to it publicly, or remove it, from the listing\'s Testimonials.'],
+            'details' => $details,
+            'button' => [
+                'url' => rtrim((string) config('services.frontend.url'), '/')."/a/listings/{$booking->property_id}/edit/testimonials",
+                'label' => 'Open Testimonials',
+            ],
             'footnote' => null,
         ];
     }

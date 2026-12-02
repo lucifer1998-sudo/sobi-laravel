@@ -25,7 +25,11 @@ class PasswordLinkMail extends Mailable implements ShouldQueue
 
     public const RESET = 'reset_password';
 
-    public function __construct(public User $user, public string $token, public string $kind) {}
+    public function __construct(public User $user, public string $token, public string $kind)
+    {
+        // Sent straight away, like the booking emails (see BookingMail).
+        $this->onConnection('sync');
+    }
 
     public function envelope(): Envelope
     {

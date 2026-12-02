@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\Bookings\ReviewRequest;
+use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\Property;
 use App\Models\PropertyReview;
@@ -96,6 +97,24 @@ class ReviewsTest extends TestCase
             ->assertJsonPath('reviews.0.comment', 'Lovely flat, easy check-in, a bit noisy at night.')
             ->assertJsonMissingPath('reviews.0.private_feedback');
         $this->assertSame(4, (int) $listing->json('reviews_summary.average_rating'));
+    }
+
+    public function test_a_short_review_is_fine_and_staff_hear_about_it(): void
+    {
+        config(['mail.admin_address' => 'staff@sobi.test']);
+        $stay = $this->stay();
+        $this->travelTo(Carbon::parse('2026-11-27 12:00'));
+
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$stay->reference}/review", $this->review(['comment' => 'All good']))->assertCreated();
+
+        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->hasTo('staff@sobi.test')
+            && $mail->kind === StaffBookingAlert::REVIEW_POSTED
+            && $mail->review->private_feedback === 'The shower drain is slow.');
+    }
+
+    public function test_signed_out_api_requests_get_a_401_not_a_redirect(): void
+    {
+        $this->get('/api/a/condition-statements/1/pdf')->assertUnauthorized();
     }
 
     public function test_reviews_close_14_days_after_check_out(): void

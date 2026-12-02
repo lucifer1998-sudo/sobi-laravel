@@ -217,6 +217,12 @@ class ConditionStatementsController extends Controller
                 'name' => $type['name'],
                 'items' => array_map(fn ($item) => ['id' => $item, 'name' => config("condition_statement.items.{$item}")], $type['items']),
             ]),
+            // Every standard item, which staff can add to any room. Guests see
+            // these in their own language.
+            'item_library' => collect(config('condition_statement.items'))
+                ->map(fn ($name, $id) => ['id' => $id, 'name' => $name])
+                ->values(),
+            'max_photos' => config('condition_statement.max_photos_per_item'),
             'saved' => $template->exists,
         ];
     }
