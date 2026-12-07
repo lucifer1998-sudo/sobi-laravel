@@ -116,7 +116,7 @@ class StripeBilling
     {
         $intent = $this->stripe()->setupIntents->create([
             'customer' => $this->customerId($user),
-            'payment_method_types' => ['us_bank_account'],
+            'allowed_payment_method_types' => ['us_bank_account'],
             'usage' => 'off_session',
             'payment_method_options' => [
                 'us_bank_account' => ['financial_connections' => ['permissions' => ['payment_method']]],
