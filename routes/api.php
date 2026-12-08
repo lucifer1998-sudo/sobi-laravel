@@ -140,6 +140,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('me/bookings/{reference}/move-in', [\App\Http\Controllers\Api\GuestBookingsController::class, 'startMoveIn'])->middleware('throttle:20,1');
     Route::post('me/bookings/{reference}/move-in/confirm', [\App\Http\Controllers\Api\GuestBookingsController::class, 'confirmMoveIn']);
     Route::post('me/bookings/{reference}/move-in/zelle', [\App\Http\Controllers\Api\GuestBookingsController::class, 'zelleMoveIn']);
+    Route::post('me/bookings/{reference}/move-in/zelle/sent', [\App\Http\Controllers\Api\GuestBookingsController::class, 'zelleSent']);
     // A declined, returned or overdue payment, paid from the link in the email.
     Route::get('me/bookings/{reference}/payments/{sequence}', [\App\Http\Controllers\Api\GuestBookingsController::class, 'outstanding'])->whereNumber('sequence');
     Route::post('me/bookings/{reference}/payments/{sequence}', [\App\Http\Controllers\Api\GuestBookingsController::class, 'payOutstanding'])->whereNumber('sequence')->middleware('throttle:20,1');

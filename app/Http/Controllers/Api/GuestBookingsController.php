@@ -169,7 +169,7 @@ class GuestBookingsController extends Controller
     {
         $booking = $this->ownBooking($reference);
 
-        if ($booking->verified_at || ! in_array($booking->status, Booking::HOLDING_STATUSES, true)) {
+        if ($booking->verified_at || ! $booking->isOpen()) {
             abort(422, 'This booking does not need verifying.');
         }
 
@@ -237,6 +237,14 @@ class GuestBookingsController extends Controller
     public function zelleMoveIn(string $reference, CandidatePayment $candidates): JsonResponse
     {
         return response()->json($this->format($candidates->chooseZelle($this->ownBooking($reference))));
+    }
+
+    /**
+     * The guest says they've sent the Zelle payment.
+     */
+    public function zelleSent(string $reference, CandidatePayment $candidates): JsonResponse
+    {
+        return response()->json($this->format($candidates->zelleSent($this->ownBooking($reference))));
     }
 
     /**
@@ -333,8 +341,35 @@ class GuestBookingsController extends Controller
             ->firstOrFail();
     }
 
+    /**
+     * A move-in payment the guest is paying by Zelle: whether they've said
+     * it's sent, and the details to send it to, for My bookings and the
+     * payment page.
+     */
+    private function zelleDetails(Booking $booking, CandidatePayment $candidates): ?array
+    {
+        $state = $candidates->zelleState($booking);
+        if ($state === null) {
+            return null;
+        }
+
+        $payment = $candidates->moveInPayment($booking);
+        $account = Setting::get('zelle') ?? [];
+
+        return [
+            'state' => $state,
+            'amount' => $payment->amount,
+            'sent_at' => $payment->zelle_sent_at,
+            'recipient' => $account['recipient'] ?? '',
+            'handle' => $account['handle'] ?? '',
+            'note' => $account['note'] ?? '',
+        ];
+    }
+
     private function format(Booking $booking): array
     {
+        $candidates = app(CandidatePayment::class);
+
         $booking->loadMissing(['property:id,name,address_city,address_state', 'property.images' => fn ($images) => $images->orderByDesc('is_primary')->orderBy('order'), 'payments']);
 
         return [
@@ -372,7 +407,8 @@ class GuestBookingsController extends Controller
                 'signed' => $booking->conditionStatement->signed_at !== null,
             ] : null,
             'payment_method_type' => $booking->payment_method_type,
-            'can_pay' => $booking->status === Booking::STATUS_APPROVED && ! $booking->approval_expires_at?->isPast(),
+            'can_pay' => $booking->status === Booking::STATUS_APPROVED && $candidates->payBlocker($booking) === null,
+            'zelle' => $this->zelleDetails($booking, $candidates),
             'application_sent' => $booking->rentalApplications()->exists(),
             'payments' => $booking->payments->map(fn ($payment) => [
                 'sequence' => $payment->sequence,

@@ -172,12 +172,37 @@ class CandidatePayment
         }
 
         $payment = $this->moveInPayment($booking);
+        // Already chosen: the instructions went out the first time.
+        if ($payment->status === Payment::STATUS_AWAITING_ZELLE) {
+            return $booking->fresh();
+        }
+
         $this->voidOpenInvoice($payment);
-        $payment->update(['status' => Payment::STATUS_AWAITING_ZELLE, 'failure_message' => null]);
+        $payment->update(['status' => Payment::STATUS_AWAITING_ZELLE, 'zelle_chosen_at' => now(), 'zelle_sent_at' => null, 'failure_message' => null]);
         $booking->update(['payment_method_type' => 'zelle', 'payment_hold_until' => null]);
 
         $this->tellGuest($booking, new ZelleInstructions($booking->loadMissing('property'), $payment->fresh()));
         $this->tellStaff($booking, StaffBookingAlert::ZELLE_PENDING, $payment->fresh());
+
+        return $booking->fresh();
+    }
+
+    /**
+     * The guest says they've sent the Zelle payment. It only changes what
+     * they and staff see: staff still check the bank and mark it paid. From
+     * here the guest can't pay another way, so they can't pay twice.
+     */
+    public function zelleSent(Booking $booking): Booking
+    {
+        $this->ensurePayable($booking);
+
+        $payment = $this->moveInPayment($booking);
+        if ($payment->status !== Payment::STATUS_AWAITING_ZELLE) {
+            throw ValidationException::withMessages(['booking' => ['Choose Zelle first.']]);
+        }
+
+        $payment->update(['zelle_sent_at' => now()]);
+        $this->tellStaff($booking, StaffBookingAlert::ZELLE_SENT, $payment->fresh());
 
         return $booking->fresh();
     }
@@ -274,11 +299,29 @@ class CandidatePayment
         return match (true) {
             $booking->status === Booking::STATUS_BOOKED => 'already_booked',
             $booking->status === Booking::STATUS_DATES_TAKEN => 'dates_taken',
+            $booking->status === Booking::STATUS_APPROVED && $this->zelleState($booking) === 'sent' => 'zelle_sent',
             $booking->status === Booking::STATUS_APPROVAL_LAPSED,
-            $booking->status === Booking::STATUS_APPROVED && $booking->approval_expires_at?->isPast() => 'approval_lapsed',
+            $booking->status === Booking::STATUS_APPROVED && $booking->approval_expires_at?->isPast() && $this->zelleState($booking) === null => 'approval_lapsed',
             $booking->status !== Booking::STATUS_APPROVED => 'not_approved',
             default => null,
         };
+    }
+
+    /**
+     * Where a move-in payment by Zelle stands: 'waiting' for the guest to
+     * send it, 'sent' when they say they have, or null when they haven't
+     * chosen Zelle (or switched to paying another way). A Zelle approval
+     * doesn't lapse, as staff decide once they've checked the bank.
+     */
+    public function zelleState(Booking $booking): ?string
+    {
+        $payment = $this->moveInPayment($booking);
+
+        if ($payment?->status !== Payment::STATUS_AWAITING_ZELLE) {
+            return null;
+        }
+
+        return $payment->zelle_sent_at ? 'sent' : 'waiting';
     }
 
     public function moveInPayment(Booking $booking): ?Payment

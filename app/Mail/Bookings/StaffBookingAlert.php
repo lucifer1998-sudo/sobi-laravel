@@ -28,6 +28,8 @@ class StaffBookingAlert extends BookingMail
 
     public const ZELLE_PENDING = 'zelle_pending';
 
+    public const ZELLE_SENT = 'zelle_sent';
+
     public const STATEMENT_SUBMITTED = 'statement_submitted';
 
     public const REVIEW_POSTED = 'review_posted';
@@ -67,10 +69,16 @@ class StaffBookingAlert extends BookingMail
                 'An approved guest is paying by Zelle',
                 "The guest chose to send the {$this->money((int) $this->payment?->amount)} move-in payment by Zelle, with {$booking->reference} in the memo. When it arrives, mark it paid on the booking. The stay is booked then, if the dates are still free.",
             ],
+            self::ZELLE_SENT => [
+                "Guest says Zelle is sent: {$booking->reference}",
+                'The guest says they sent the Zelle payment',
+                "Check the bank for {$this->money((int) $this->payment?->amount)} with {$booking->reference} in the memo. When it's there, mark the move-in payment paid on the booking. The stay is booked then, if the dates are still free.",
+            ],
             self::MOVE_IN_PAID => [
                 "Booked: {$booking->reference}",
                 'An approved candidate paid',
-                "The {$this->money((int) $this->payment?->amount)} move-in payment went through, so the stay is booked and sent to Hospitable. Any other candidates for these dates are closed.",
+                "The {$this->money((int) $this->payment?->amount)} move-in payment went through, so the stay is booked and sent to Hospitable. Any other candidates for these dates are closed."
+                    .($this->switchedFromZelle() ? ' The guest had chosen Zelle but paid another way instead, so no Zelle transfer is coming.' : ''),
             ],
             self::DATES_TAKEN => [
                 "Refund due: {$booking->reference}",
@@ -145,6 +153,11 @@ class StaffBookingAlert extends BookingMail
     /**
      * Monthly rent is tried three times; staff hear what happens next.
      */
+    private function switchedFromZelle(): bool
+    {
+        return $this->payment?->zelle_chosen_at !== null && $this->booking->payment_method_type !== 'zelle';
+    }
+
     private function retryNote(): string
     {
         if ($this->payment?->kind !== Payment::KIND_RENT) {

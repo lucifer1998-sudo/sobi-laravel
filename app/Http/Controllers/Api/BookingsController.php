@@ -40,7 +40,8 @@ class BookingsController extends Controller
     {
         $this->authorizeStaff();
 
-        $query = Booking::with('property:id,name');
+        $query = Booking::with('property:id,name')
+            ->withExists(['payments as awaiting_zelle' => fn ($payments) => $payments->where('status', Payment::STATUS_AWAITING_ZELLE)]);
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -70,7 +71,7 @@ class BookingsController extends Controller
                     $attention->orWhere('status', Booking::STATUS_APPLIED);
                 }
                 if (in_array('id_to_review', $kinds, true)) {
-                    $attention->orWhere(fn ($q) => $q->whereNotNull('verification_submitted_at')->whereNull('verified_at')->whereIn('status', Booking::HOLDING_STATUSES));
+                    $attention->orWhere(fn ($q) => $q->whereNotNull('verification_submitted_at')->whereNull('verified_at')->whereIn('status', [...Booking::HOLDING_STATUSES, ...Booking::CANDIDATE_STATUSES]));
                 }
                 if (in_array('refund_due', $kinds, true)) {
                     $attention->orWhere(fn ($q) => $q->where('refund_due', '>', 0)->whereNull('refunded_at'));
@@ -80,6 +81,9 @@ class BookingsController extends Controller
                         ->where('check_out', '<=', today()->toDateString())
                         ->whereNull('deposit_refunded_at')
                         ->where('price_breakdown->refundable_deposit', '>', 0));
+                }
+                if (in_array('zelle_to_confirm', $kinds, true)) {
+                    $attention->orWhereHas('payments', fn ($payments) => $payments->where('status', Payment::STATUS_AWAITING_ZELLE));
                 }
                 if (in_array('payment_failed', $kinds, true)) {
                     $attention->orWhereHas('payments', fn ($payments) => $payments->where('status', 'failed'));
@@ -357,7 +361,7 @@ class BookingsController extends Controller
             // Booked once the guest's ID is verified too; until then it stays reserved.
             $booking->status = $booking->verified_at ? Booking::STATUS_BOOKED : Booking::STATUS_RESERVED;
         } elseif ($action === 'verify') {
-            if (! $open) {
+            if (! $booking->isOpen()) {
                 abort(422, 'Only open bookings can be marked verified.');
             }
             $booking->verified_at = now();
@@ -526,8 +530,11 @@ class BookingsController extends Controller
         if ($booking->status === Booking::STATUS_APPLIED) {
             $labels[] = 'application_to_review';
         }
-        if ($booking->verification_submitted_at && ! $booking->verified_at && in_array($booking->status, Booking::HOLDING_STATUSES, true)) {
+        if ($booking->verification_submitted_at && ! $booking->verified_at && $booking->isOpen()) {
             $labels[] = 'id_to_review';
+        }
+        if ($booking->awaiting_zelle) {
+            $labels[] = 'zelle_to_confirm';
         }
         if ($booking->refund_due && ! $booking->refunded_at) {
             $labels[] = 'refund_due';
@@ -648,6 +655,7 @@ class BookingsController extends Controller
                 'amount' => $payment->amount,
                 'discount' => $payment->discount,
                 'paid_at' => $payment->paid_at,
+                'zelle_sent_at' => $payment->zelle_sent_at,
                 'failure_message' => $payment->failure_message,
                 'stripe_url' => $this->stripeUrl($payment->stripe_payment_intent_id, $payment->stripe_invoice_id),
             ]),

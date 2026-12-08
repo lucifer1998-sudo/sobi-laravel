@@ -168,6 +168,16 @@ class CandidateFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('url', fn ($url) => str_contains($url, 'signature='));
 
+        // "Verify my ID" works too, and staff can mark the ID verified while
+        // the application waits for a decision.
+        $this->actingAs($booking->user)
+            ->getJson("/api/me/bookings/{$booking->reference}/verification-link")
+            ->assertOk()
+            ->assertJsonPath('url', fn ($url) => str_contains($url, 'signature='));
+        $this->actingAs($this->staff)->postJson("/api/a/bookings/{$booking->id}/verify")->assertOk();
+        $this->assertNotNull($booking->fresh()->verified_at);
+        $this->assertSame(Booking::STATUS_APPLIED, $booking->fresh()->status);
+
         // A second guest can apply for the same dates.
         $this->assertSame(Booking::STATUS_APPLIED, $this->apply('ben@example.com')->status);
     }

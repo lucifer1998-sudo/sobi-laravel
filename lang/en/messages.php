@@ -36,6 +36,7 @@ return [
         'dates_taken' => 'Sorry, these dates have been booked by another guest.',
         'approval_lapsed' => 'The time to pay for this approval has run out. Reply to your approval email if you still want the stay.',
         'not_approved' => 'This application hasn\'t been approved yet.',
+        'zelle_sent' => 'You\'ve told us the Zelle payment is sent. We\'ll email you once it arrives.',
     ],
     'outstanding' => [
         'already_paid' => 'This payment is already paid or on its way.',

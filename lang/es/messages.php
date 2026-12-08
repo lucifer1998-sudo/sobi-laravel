@@ -36,6 +36,7 @@ return [
         'dates_taken' => 'Lo sentimos, otro huésped ha reservado estas fechas.',
         'approval_lapsed' => 'El plazo para pagar esta aprobación ha terminado. Responde al correo de aprobación si todavía quieres la estancia.',
         'not_approved' => 'Esta solicitud aún no ha sido aprobada.',
+        'zelle_sent' => 'Nos has dicho que ya enviaste el pago por Zelle. Te escribiremos cuando llegue.',
     ],
     'outstanding' => [
         'already_paid' => 'Este pago ya está hecho o en camino.',

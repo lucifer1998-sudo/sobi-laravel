@@ -262,6 +262,60 @@ class PaymentMethodsTest extends TestCase
             ->assertJsonPath('status', Booking::STATUS_BOOKED);
     }
 
+    public function test_my_bookings_shows_the_zelle_wait_and_i_have_sent_it_stops_paying_twice(): void
+    {
+        $booking = $this->approvedCandidate();
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in/zelle")->assertOk();
+        $move = $booking->payments()->where('kind', 'move_in')->first();
+
+        // Past the approval window, the guest can still pay another way.
+        $this->travel(3)->days();
+        $this->actingAs($this->guest)->getJson('/api/me/bookings')
+            ->assertJsonPath('0.zelle.state', 'waiting')
+            ->assertJsonPath('0.zelle.amount', $move->amount)
+            ->assertJsonPath('0.zelle.handle', 'pay@sobirentals.com')
+            ->assertJsonPath('0.can_pay', true);
+
+        // Choosing Zelle again doesn't send the instructions twice.
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in/zelle")->assertOk();
+        Mail::assertQueued(ZelleInstructions::class, 1);
+
+        // Staff can find it.
+        $this->actingAs($this->staff)->getJson('/api/a/bookings?attention=zelle_to_confirm')
+            ->assertJsonPath('data.0.reference', $booking->reference)
+            ->assertJsonPath('data.0.attention', fn ($labels) => in_array('zelle_to_confirm', $labels, true));
+
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in/zelle/sent")
+            ->assertOk()
+            ->assertJsonPath('zelle.state', 'sent')
+            ->assertJsonPath('can_pay', false);
+        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::ZELLE_SENT && str_contains($mail->render(), $booking->reference));
+        $this->actingAs($this->staff)->getJson("/api/a/bookings/{$booking->id}")
+            ->assertJsonPath('payments.1.zelle_sent_at', fn ($sentAt) => $sentAt !== null);
+
+        // Once it's sent, paying by card as well is refused.
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in", ['payment_method_id' => 'pm_card_1'])
+            ->assertStatus(409);
+
+        $this->actingAs($this->staff)->postJson("/api/a/bookings/{$booking->id}/payments/{$move->sequence}/mark-paid")
+            ->assertJsonPath('status', Booking::STATUS_BOOKED);
+        $this->actingAs($this->guest)->getJson('/api/me/bookings')->assertJsonPath('0.zelle', null);
+    }
+
+    public function test_a_guest_who_chose_zelle_can_pay_by_card_instead_and_staff_are_told(): void
+    {
+        $booking = $this->approvedCandidate();
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in/zelle")->assertOk();
+
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in", ['payment_method_id' => 'pm_card_1'])->assertOk();
+        $this->actingAs($this->guest)->getJson('/api/me/bookings')->assertJsonPath('0.zelle', null);
+
+        $this->invoices[$booking->payments()->where('kind', 'move_in')->value('stripe_invoice_id')] = 'paid';
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in/confirm")
+            ->assertJsonPath('status', Booking::STATUS_BOOKED);
+        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::MOVE_IN_PAID && str_contains($mail->render(), 'no Zelle transfer is coming'));
+    }
+
     public function test_zelle_is_only_for_stays_of_60_nights_or_more(): void
     {
         $this->checkout('2027-01-01', '2027-02-15', 'pm_card_1')->assertCreated();

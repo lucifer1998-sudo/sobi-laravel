@@ -36,6 +36,7 @@ return [
         'dates_taken' => 'Désolé, ces dates ont été réservées par un autre voyageur.',
         'approval_lapsed' => 'Le délai pour payer cette approbation est dépassé. Répondez à l\'e-mail d\'approbation si vous souhaitez toujours ce séjour.',
         'not_approved' => 'Cette demande n\'a pas encore été approuvée.',
+        'zelle_sent' => 'Vous nous avez indiqué avoir envoyé le paiement Zelle. Nous vous écrirons dès sa réception.',
     ],
     'outstanding' => [
         'already_paid' => 'Ce paiement est déjà effectué ou en cours.',
