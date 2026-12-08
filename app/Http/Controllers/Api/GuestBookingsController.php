@@ -184,7 +184,7 @@ class GuestBookingsController extends Controller
     {
         $booking = $this->ownBooking($reference);
 
-        if (! $booking->needsRentalApplication() || ! in_array($booking->status, Booking::HOLDING_STATUSES, true)) {
+        if (! $booking->needsRentalApplication() || ! $booking->isOpen()) {
             abort(422, __('messages.application_link_closed'));
         }
 

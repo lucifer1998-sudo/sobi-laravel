@@ -162,6 +162,12 @@ class CandidateFlowTest extends TestCase
         Mail::assertQueued(ApplicationReceived::class, fn ($mail) => $mail->hasTo('ana@example.com'));
         Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::NEW_APPLICANT);
 
+        // My Bookings' "Fill in rental application" works for an applicant.
+        $this->actingAs($booking->user)
+            ->getJson("/api/me/bookings/{$booking->reference}/application-link")
+            ->assertOk()
+            ->assertJsonPath('url', fn ($url) => str_contains($url, 'signature='));
+
         // A second guest can apply for the same dates.
         $this->assertSame(Booking::STATUS_APPLIED, $this->apply('ben@example.com')->status);
     }
