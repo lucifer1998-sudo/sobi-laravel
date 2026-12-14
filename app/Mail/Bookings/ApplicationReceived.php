@@ -5,12 +5,12 @@ namespace App\Mail\Bookings;
 use App\Models\Booking;
 
 /**
- * A long-stay guest paid the application fee: what happens next, and a
- * button to upload their ID. Editable in Settings, Emails.
+ * A long-stay guest applied (nothing charged): what happens next, and a
+ * button to the rental application. Editable in Settings, Emails.
  */
 class ApplicationReceived extends BookingMail
 {
-    public function __construct(Booking $booking, public string $uploadUrl)
+    public function __construct(Booking $booking, public string $applicationUrl)
     {
         parent::__construct($booking);
     }
@@ -25,7 +25,7 @@ class ApplicationReceived extends BookingMail
             'heading' => __('emails.bookings.application_received.heading'),
             'paragraphs' => $wording['paragraphs'],
             'details' => $this->stayDetails(),
-            'button' => ['url' => $this->uploadUrl, 'label' => __('emails.bookings.application_received.cta')],
+            'button' => ['url' => $this->applicationUrl, 'label' => __('emails.bookings.application_received.cta')],
             'footnote' => __('emails.bookings.reply_for_help'),
         ];
     }

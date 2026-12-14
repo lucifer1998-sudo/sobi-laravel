@@ -610,6 +610,7 @@ class PropertiesController extends Controller
             'currency' => $property->currency,
             'summary' => $property->summary,
             'description' => $property->description,
+            'house_rules_text' => $property->house_rules_text,
             'video_url' => $property->video_url,
             'checkin_time' => $property->checkin_time,
             'checkout_time' => $property->checkout_time,
@@ -977,6 +978,7 @@ class PropertiesController extends Controller
         $validated = $request->validate([
             'name' => 'nullable|string|max:255',
             'description' => 'nullable|string',
+            'house_rules_text' => 'nullable|string|max:5000',
         ]);
 
         $content = [];
@@ -1020,6 +1022,7 @@ class PropertiesController extends Controller
             'currency' => 'nullable|string|max:8',
             'summary' => 'nullable|string',
             'description' => 'nullable|string',
+            'house_rules_text' => 'nullable|string|max:5000',
             'video_url' => 'nullable|url|max:2048',
             'checkin_time' => 'nullable',
             'checkout_time' => 'nullable',
@@ -1088,6 +1091,11 @@ class PropertiesController extends Controller
                 'min_rent_age' => $validated['min_rent_age'] ?? null,
                 'host_user_id' => $validated['host_user_id'] ?? null,
             ];
+
+            // Only when sent, so an older form that doesn't know the field can't wipe it.
+            if (array_key_exists('house_rules_text', $validated)) {
+                $attributes['house_rules_text'] = $validated['house_rules_text'];
+            }
 
             if (array_key_exists('listed', $validated)) {
                 $attributes['listed'] = $this->toBoolean($validated['listed']);

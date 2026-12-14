@@ -202,8 +202,6 @@ class PaymentMethodsTest extends TestCase
         PropertyBookingSettings::where('property_id', $this->property->id)->update(['payment_methods' => json_encode(['short' => ['ach' => false]])]);
 
         $this->checkout('2026-10-10', '2026-10-13', 'pm_bank_1')->assertJsonValidationErrors('payment_method_id');
-        // A long stay's application fee is card only.
-        $this->checkout('2027-01-01', '2027-03-05', 'pm_bank_1')->assertJsonValidationErrors('payment_method_id');
     }
 
     /** An approved 63-night candidate, ready to pay the move-in payment. */
@@ -212,15 +210,11 @@ class PaymentMethodsTest extends TestCase
         $guest ??= $this->guest;
         $this->checkout('2027-01-01', '2027-03-05', 'pm_card_1', $guest)->assertCreated();
         $booking = Booking::where('user_id', $guest->id)->latest('id')->firstOrFail();
-        $this->invoices[$booking->payments()->where('kind', 'application')->value('stripe_invoice_id')] = 'paid';
-        $this->actingAs($guest)->postJson("/api/bookings/{$booking->reference}/confirm");
         RentalApplication::create([
             'application_id' => Str::random(32), 'booking_id' => $booking->id, 'property_id' => $booking->property_id,
             'first_name' => 'A', 'last_name' => 'B', 'email' => $guest->email, 'phone' => '1', 'apartment' => 'A',
             'agreed_at' => now(), 'signature_path' => 'x.png',
         ]);
-        // The saved card needs the guest, so they get the payment link.
-        $booking->update(['stripe_payment_method_id' => null]);
         $this->actingAs($this->staff)->postJson("/api/a/bookings/{$booking->id}/accept")->assertOk()->assertJsonPath('status', Booking::STATUS_APPROVED);
 
         return $booking->fresh();
@@ -291,7 +285,7 @@ class PaymentMethodsTest extends TestCase
             ->assertJsonPath('can_pay', false);
         Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::ZELLE_SENT && str_contains($mail->render(), $booking->reference));
         $this->actingAs($this->staff)->getJson("/api/a/bookings/{$booking->id}")
-            ->assertJsonPath('payments.1.zelle_sent_at', fn ($sentAt) => $sentAt !== null);
+            ->assertJsonPath('payments.0.zelle_sent_at', fn ($sentAt) => $sentAt !== null);
 
         // Once it's sent, paying by card as well is refused.
         $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in", ['payment_method_id' => 'pm_card_1'])

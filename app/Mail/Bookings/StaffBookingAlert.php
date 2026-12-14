@@ -20,8 +20,6 @@ class StaffBookingAlert extends BookingMail
 
     public const PAYMENT_FAILED = 'payment_failed';
 
-    public const NEW_APPLICANT = 'new_applicant';
-
     public const MOVE_IN_PAID = 'move_in_paid';
 
     public const DATES_TAKEN = 'dates_taken';
@@ -54,11 +52,6 @@ class StaffBookingAlert extends BookingMail
         ];
 
         [$subject, $heading, $paragraph] = match ($this->kind) {
-            self::NEW_APPLICANT => [
-                "New applicant: {$booking->reference}",
-                'New long-stay applicant',
-                "The guest paid the {$this->money((int) $this->payment?->amount)} application fee. Review their rental application and ID, then approve or reject them. The dates stay open until an approved candidate pays.",
-            ],
             self::STATEMENT_SUBMITTED => [
                 "Condition statement to countersign: {$booking->reference}",
                 'The guest sent the condition statement',

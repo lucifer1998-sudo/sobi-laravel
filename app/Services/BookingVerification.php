@@ -43,7 +43,9 @@ class BookingVerification
     }
 
     /**
-     * The long-stay version: thanks for applying, with the ID upload button.
+     * The long-stay version: thanks for applying, with a button to the rental
+     * application. The photo ID is one of the application's documents, so
+     * there is no separate ID request.
      */
     public function sendApplicationReceived(Booking $booking): void
     {
@@ -54,9 +56,7 @@ class BookingVerification
         try {
             Mail::to($booking->guest_email)
                 ->locale($booking->guest_locale ?: 'en')
-                ->queue(new ApplicationReceived($booking->loadMissing('property'), $this->uploadUrl($booking)));
-
-            $booking->update(['verification_requested_at' => now()]);
+                ->queue(new ApplicationReceived($booking->loadMissing('property'), app(BookingApplication::class)->applyUrl($booking)));
         } catch (\Throwable $e) {
             Log::error('Could not send the application email', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
         }

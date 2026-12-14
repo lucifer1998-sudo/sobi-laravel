@@ -116,7 +116,8 @@ class GuestBookingsController extends Controller
             'pledge' => 'accepted',
             'terms_accepted' => 'accepted',
             'discount_code' => 'nullable|string|max:64',
-            'payment_method_id' => 'required|string|max:64',
+            // A long stay is an application: nothing is charged, so no card.
+            'payment_method_id' => 'nullable|string|max:64',
             'save_card' => 'nullable|boolean',
             'locale' => 'nullable|in:en,es,fr',
         ]);
@@ -128,10 +129,13 @@ class GuestBookingsController extends Controller
         }
 
         $result = $checkout->start(Auth::user(), $property, $validated);
+        $booking = $result['booking'];
 
         return response()->json([
-            'booking' => $this->format($result['booking']),
+            'booking' => $this->format($booking),
             'client_secret' => $result['client_secret'],
+            // A long stay goes straight on to the rental application.
+            'application_url' => $booking->status === Booking::STATUS_APPLIED ? app(BookingApplication::class)->applyUrl($booking) : null,
         ], 201);
     }
 
@@ -147,7 +151,7 @@ class GuestBookingsController extends Controller
 
     public function index(): JsonResponse
     {
-        $bookings = Booking::with('property:id,name,address_city,address_state')
+        $bookings = Booking::with('property:id,name,address_city,address_state', 'payments')
             ->where('user_id', Auth::id())
             ->where('status', '!=', Booking::STATUS_AWAITING_PAYMENT)
             ->orderByDesc('check_in')
@@ -366,6 +370,16 @@ class GuestBookingsController extends Controller
         ];
     }
 
+    /**
+     * A long stay applied for without paying anything, the way it works since
+     * December 2026. Older applications paid an application fee first and
+     * still upload their ID separately.
+     */
+    private function isNewApplication(Booking $booking): bool
+    {
+        return $booking->isCandidate() && ! $booking->payments->contains('kind', 'application');
+    }
+
     private function format(Booking $booking): array
     {
         $candidates = app(CandidatePayment::class);
@@ -394,7 +408,8 @@ class GuestBookingsController extends Controller
             'total' => $booking->total,
             'quote' => Quote::forGuest($booking->price_breakdown),
             'expires_at' => $booking->expires_at,
-            'needs_verification' => $booking->verified_at === null && $booking->isOpen(),
+            // A long-stay applicant's photo ID goes in with the rental application.
+            'needs_verification' => $booking->verified_at === null && $booking->isOpen() && ! $this->isNewApplication($booking),
             'verification_submitted' => $booking->verification_submitted_at !== null,
             'needs_application' => $booking->needsRentalApplication() && $booking->isOpen(),
             'approval_expires_at' => $booking->approval_expires_at,

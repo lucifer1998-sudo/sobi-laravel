@@ -213,17 +213,17 @@ class CheckoutTest extends TestCase
         $this->assertNotContains('remove:pm_guest_card', $this->stripeCalls);
     }
 
-    public function test_a_long_stay_is_an_application_that_keeps_the_card_and_leaves_the_dates_open(): void
+    public function test_a_long_stay_is_an_application_that_takes_no_card_and_leaves_the_dates_open(): void
     {
-        // 1 Feb to 8 Mar 2027 is rented by the month. No application fee is set
-        // on this listing, so nothing is charged at checkout.
+        // 1 Feb to 8 Mar 2027 is rented by the month: Reserve charges nothing.
         $this->checkout(['check_in' => '2027-02-01', 'check_out' => '2027-03-08'])
             ->assertCreated()
             ->assertJsonPath('booking.status', Booking::STATUS_APPLIED)
             ->assertJsonPath('client_secret', null);
         $booking = Booking::firstOrFail();
 
-        $this->assertSame(['application', 'move_in', 'rent'], $booking->payments()->orderBy('sequence')->pluck('kind')->all());
+        $this->assertSame(['move_in', 'rent'], $booking->payments()->orderBy('sequence')->pluck('kind')->all());
+        $this->assertNull($booking->stripe_payment_method_id);
         $this->assertSame('2027-03-01', $booking->payments()->where('kind', 'rent')->first()->due_date->toDateString());
         $this->assertSame([], array_filter($this->stripeCalls, fn ($call) => str_starts_with($call, 'invoice:')));
         $this->assertNotContains('remove:pm_guest_card', $this->stripeCalls);

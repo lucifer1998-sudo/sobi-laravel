@@ -53,6 +53,7 @@ class Property extends Model
         'currency',
         'summary',
         'description',
+        'house_rules_text',
         'checkin_time',
         'checkout_time',
         'property_type',

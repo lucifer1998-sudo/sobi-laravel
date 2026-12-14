@@ -70,10 +70,10 @@ return [
 
         'application_received' => [
             'subject' => 'Hemos recibido tu solicitud para {listing}',
-            'badge' => 'Solicitud recibida',
+            'badge' => 'Solicitud iniciada',
             'heading' => 'Gracias por tu solicitud',
-            'body' => "Hola {name}:\n\nGracias por solicitar una estancia en {listing} para {dates}. Hemos cobrado la tarifa de solicitud; no se cobra nada más hasta que se apruebe tu solicitud.\n\nDos pasos más: rellena la solicitud de alquiler (desde Mis reservas) y sube una foto de tu documento de identidad con el botón de abajo. Las fechas siguen disponibles para otros hasta que un huésped sea aprobado y pague, así que cuanto antes termines, mejor.",
-            'cta' => 'Subir mi documento',
+            'body' => "Hola {name}:\n\nGracias por solicitar una estancia en {listing} para {dates}. No se ha cobrado nada.\n\nAhora rellena la solicitud de alquiler con el botón de abajo y sube tus documentos, incluida una foto de tu documento de identidad. La revisaremos en cuanto la recibamos. Si te aprobamos, te enviaremos un enlace para pagar el pago de entrada, que incluye la tarifa de solicitud.\n\nLas fechas siguen disponibles para otros hasta que un huésped sea aprobado y pague, así que cuanto antes termines, mejor.",
+            'cta' => 'Rellenar la solicitud',
         ],
 
         'application_approved' => [
@@ -127,6 +127,22 @@ return [
             'badge' => 'Tu opinión',
             'heading' => '¿Qué tal tu estancia?',
             'body' => "Hola {name}:\n\nGracias por alojarte en {listing}. Nos encantaría saber qué tal fue: unas estrellas y un par de frases ayudan a los próximos huéspedes y a nosotros a mejorar.\n\nPuedes dejar tu opinión durante los 14 días siguientes a la salida.",
+            'cta' => 'Dejar una opinión',
+        ],
+
+        'review_reminder' => [
+            'subject' => '¿Un minuto para opinar sobre {listing}?',
+            'badge' => 'Recordatorio',
+            'heading' => '¿Tienes un minuto?',
+            'body' => "Hola {name}:\n\nTe recordamos que todavía puedes dejar tu opinión sobre tu estancia en {listing}. Se tarda un minuto y ayuda a los próximos huéspedes a elegir.\n\nPuedes dejar tu opinión durante los 14 días siguientes a la salida.",
+            'cta' => 'Dejar una opinión',
+        ],
+
+        'review_final' => [
+            'subject' => 'Último recordatorio: opina sobre tu estancia en {listing}',
+            'badge' => 'Último recordatorio',
+            'heading' => '¿Qué tal {listing}?',
+            'body' => "Hola {name}:\n\nEste es nuestro último recordatorio sobre tu estancia en {listing}. Si tienes un minuto, nos encantaría saber qué tal fue.\n\nNo volveremos a escribirte sobre esto.",
             'cta' => 'Dejar una opinión',
         ],
 

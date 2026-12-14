@@ -19,7 +19,8 @@ use Illuminate\Support\Carbon;
  *  - Up to 29 nights: cleaning, pet, extra guest and other fees, all in the first
  *    payment; the rent split by the listing's payment terms (paid in full at
  *    booking when there are none).
- *  - 30 nights or more: rent by calendar month. At booking, the first month
+ *  - 30 nights or more: rent by calendar month. Nothing at booking: once
+ *    staff approve the application, the move-in payment is the first month
  *    (and the next one too when check-in is on the 15th or later), moving
  *    costs, the application fee, the deposit and any per-stay fees; then each
  *    month's rent on the 1st, with any per-month fees.
@@ -128,9 +129,9 @@ class Quote
             'taxes' => $taxes,
             'tax_total' => $taxTotal,
             'total' => $subtotal - $discountTotal + $taxTotal,
-            'due_now' => $payments[0]['amount'],
-            // Long stays: what is charged once staff approve the application.
-            'due_on_approval' => $stayType === 'monthly' ? $payments[1]['amount'] : null,
+            // Long stays: nothing at booking, the move-in payment once staff approve the application.
+            'due_now' => $stayType === 'monthly' ? 0 : $payments[0]['amount'],
+            'due_on_approval' => $stayType === 'monthly' ? $payments[0]['amount'] : null,
             'refundable_deposit' => $settings->security_deposit > 0 && $stayType !== 'short' ? $settings->security_deposit : 0,
             'payments' => array_map(fn ($payment) => array_diff_key($payment, ['discountable' => true]), $payments),
             // Long stays only: the rent month by month, for checkout to list.
@@ -264,8 +265,9 @@ class Quote
      * and "when staff approve" for a long stay's move-in payment.
      *
      * Kinds: first (short stays, at booking), installment (short stays,
-     * later), application (long stays, at booking: the application fee),
-     * move_in (long stays, once approved) and rent (long stays, monthly).
+     * later), move_in (long stays, once approved) and rent (long stays,
+     * monthly). Bookings made before December 2026 may also have an
+     * application payment: the application fee, charged at booking.
      */
     private function payment(?string $dueDate, array $items, string $kind): array
     {
@@ -341,9 +343,10 @@ class Quote
      * A long stay rented by calendar month. Each month's rent is that month's
      * nightly prices added up, so a part month only covers the nights stayed.
      *
-     * At booking: the first month, plus the next one when check-in is on the
-     * 15th or later, moving costs (shown inside the first month's rent), the
-     * application fee, the deposit and any per-stay fees. Every other month
+     * The move-in payment, once staff approve: the first month, plus the next
+     * one when check-in is on the 15th or later, moving costs (shown inside
+     * the first month's rent), the application fee, the deposit and any
+     * per-stay fees. Every other month
      * is charged on its 1st. Per-month fees are charged in full for each
      * calendar month the stay touches, with that month's rent; a per-night
      * other fee goes with the month its nights fall in.
@@ -484,13 +487,11 @@ class Quote
             ];
         }
 
-        // Only the application fee is charged at booking. The rest of what used
-        // to be the first payment waits until staff approve the application.
-        $applicationItems = [];
-        $this->addItem($applicationItems, 'application_fee', $settings->application_fee);
+        // Nothing is charged when the guest applies, so the application fee
+        // is part of the move-in payment.
+        $this->addItem($firstItems, 'application_fee', $settings->application_fee);
 
         return [array_merge([
-            $this->payment(null, $applicationItems, 'application'),
             $this->payment(null, $firstItems, 'move_in'),
         ], $later), $rentMonths];
     }

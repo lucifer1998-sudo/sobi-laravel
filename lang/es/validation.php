@@ -189,6 +189,7 @@ return [
         'day' => 'día',
         'deleted_at' => 'eliminado el',
         'description' => 'descripción',
+        'house_rules_text' => 'reglas de la casa',
         'display_type' => 'tipo de visualización',
         'district' => 'distrito',
         'duration' => 'duración',

@@ -70,10 +70,10 @@ return [
 
         'application_received' => [
             'subject' => 'Nous avons reçu votre demande pour {listing}',
-            'badge' => 'Demande reçue',
+            'badge' => 'Demande commencée',
             'heading' => 'Merci pour votre demande',
-            'body' => "Bonjour {name},\n\nMerci pour votre demande de séjour à {listing} pour {dates}. Nous avons prélevé les frais de dossier ; rien d'autre n'est prélevé tant que votre demande n'est pas approuvée.\n\nDeux étapes restent : remplir le dossier de location (depuis Mes réservations) et envoyer une photo de votre pièce d'identité avec le bouton ci-dessous. Les dates restent ouvertes aux autres jusqu'à ce qu'un voyageur soit approuvé et paie : mieux vaut terminer rapidement.",
-            'cta' => 'Envoyer ma pièce d\'identité',
+            'body' => "Bonjour {name},\n\nMerci pour votre demande de séjour à {listing} pour {dates}. Rien n'a été prélevé.\n\nRemplissez maintenant le dossier de location avec le bouton ci-dessous et envoyez vos documents, dont une photo de votre pièce d'identité. Nous l'examinerons dès réception. Si votre demande est approuvée, nous vous enverrons un lien pour régler le paiement d'entrée, qui comprend les frais de dossier.\n\nLes dates restent ouvertes aux autres jusqu'à ce qu'un voyageur soit approuvé et paie : mieux vaut terminer rapidement.",
+            'cta' => 'Remplir le dossier',
         ],
 
         'application_approved' => [
@@ -127,6 +127,22 @@ return [
             'badge' => 'Votre avis',
             'heading' => 'Comment s\'est passé votre séjour ?',
             'body' => "Bonjour {name},\n\nMerci d'avoir séjourné à {listing}. Nous aimerions savoir comment cela s'est passé : quelques étoiles et deux phrases aident les prochains voyageurs et nous aident à nous améliorer.\n\nVous pouvez laisser un avis pendant les 14 jours suivant votre départ.",
+            'cta' => 'Laisser un avis',
+        ],
+
+        'review_reminder' => [
+            'subject' => 'Une minute pour donner votre avis sur {listing} ?',
+            'badge' => 'Rappel',
+            'heading' => 'Vous avez une minute ?',
+            'body' => "Bonjour {name},\n\nPetit rappel : vous pouvez encore donner votre avis sur votre séjour à {listing}. Cela prend environ une minute et aide les prochains voyageurs à choisir.\n\nVous pouvez laisser un avis pendant les 14 jours suivant votre départ.",
+            'cta' => 'Laisser un avis',
+        ],
+
+        'review_final' => [
+            'subject' => 'Dernier rappel : donnez votre avis sur {listing}',
+            'badge' => 'Dernier rappel',
+            'heading' => "Comment s'est passé {listing} ?",
+            'body' => "Bonjour {name},\n\nC'est notre dernier rappel concernant votre séjour à {listing}. Si vous avez une minute, nous aimerions beaucoup savoir comment cela s'est passé.\n\nNous ne vous écrirons plus à ce sujet.",
             'cta' => 'Laisser un avis',
         ],
 

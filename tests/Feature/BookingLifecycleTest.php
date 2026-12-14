@@ -426,7 +426,7 @@ class BookingLifecycleTest extends TestCase
     public function test_staff_reword_the_rent_reminders_and_guest_emails(): void
     {
         $this->actingAs($this->staff)->getJson('/api/a/settings/emails')
-            ->assertJsonPath('*.key', ['verification', 'application_received', 'application_approved', 'booking_confirmed', 'zelle_instructions', 'zelle_rent_due', 'condition_statement', 'condition_statement_signed', 'review_request', 'lapsed', 'payment_failed', 'rent_week', 'rent_days', 'rent_overdue', 'rent_final']);
+            ->assertJsonPath('*.key', ['verification', 'application_received', 'application_approved', 'booking_confirmed', 'zelle_instructions', 'zelle_rent_due', 'condition_statement', 'condition_statement_signed', 'review_request', 'review_reminder', 'review_final', 'lapsed', 'payment_failed', 'rent_week', 'rent_days', 'rent_overdue', 'rent_final']);
         $this->actingAs($this->staff)->getJson('/api/a/settings/emails/rent_week')
             ->assertJsonPath('sample.{amount}', '$2,450')
             ->assertJsonMissingPath('sample.{deadline}');

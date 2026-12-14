@@ -56,22 +56,59 @@ class ReviewsTest extends TestCase
         ], $changes);
     }
 
-    public function test_guests_are_asked_24_hours_after_check_out_once(): void
+    public function test_guests_are_asked_an_hour_after_check_out_then_reminded_at_24_and_72_hours(): void
     {
         $stay = $this->stay();
         $this->stay(['status' => Booking::STATUS_CANCELLED, 'guest_email' => 'ben@example.com']);
+        $sent = fn (string $key) => Mail::queued(ReviewRequest::class, fn ($mail) => $mail->key === $key)->count();
 
-        $this->travelTo(Carbon::parse('2026-11-26 09:00')); // 23 hours after a 10:00 check-out
+        $this->travelTo(Carbon::parse('2026-11-25 10:30')); // half an hour after a 10:00 check-out
         $this->artisan('bookings:review-requests')->assertSuccessful();
         Mail::assertNothingQueued();
 
-        $this->travelTo(Carbon::parse('2026-11-26 10:30'));
+        $this->travelTo(Carbon::parse('2026-11-25 11:05'));
         $this->artisan('bookings:review-requests')->assertSuccessful();
         $this->artisan('bookings:review-requests')->assertSuccessful();
-
-        Mail::assertQueued(ReviewRequest::class, 1);
+        $this->assertSame(1, $sent('review_request'));
         Mail::assertQueued(ReviewRequest::class, fn ($mail) => $mail->hasTo('ana@example.com') && $mail->locale === 'es');
         $this->assertNotNull($stay->fresh()->review_requested_at);
+
+        $this->travelTo(Carbon::parse('2026-11-26 10:05'));
+        $this->artisan('bookings:review-requests')->assertSuccessful();
+        $this->assertSame(1, $sent('review_reminder'));
+        $this->assertStringContainsString('recordamos', Mail::queued(ReviewRequest::class, fn ($mail) => $mail->key === 'review_reminder')->first()->locale('es')->render());
+
+        $this->travelTo(Carbon::parse('2026-11-28 10:05'));
+        $this->artisan('bookings:review-requests')->assertSuccessful();
+        $this->artisan('bookings:review-requests')->assertSuccessful();
+        $this->assertSame(1, $sent('review_final'));
+        Mail::assertQueued(ReviewRequest::class, 3);
+    }
+
+    public function test_reminders_stop_once_the_guest_reviews_and_a_late_start_sends_the_request_first(): void
+    {
+        $stay = $this->stay();
+        $sent = fn (string $key, string $email) => Mail::queued(ReviewRequest::class, fn ($mail) => $mail->key === $key && $mail->hasTo($email))->count();
+
+        $this->travelTo(Carbon::parse('2026-11-25 11:05'));
+        $this->artisan('bookings:review-requests')->assertSuccessful();
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$stay->reference}/review", $this->review())->assertCreated();
+
+        // A stay entered late, so nothing went at the hour.
+        $late = $this->stay(['guest_email' => 'ben@example.com']);
+
+        $this->travelTo(Carbon::parse('2026-11-26 12:00'));
+        $this->artisan('bookings:review-requests')->assertSuccessful();
+        $this->assertSame(0, $sent('review_reminder', 'ana@example.com'));
+        // Both the request and the reminder are due: the request goes, and the reminder counts as sent.
+        $this->assertSame(1, $sent('review_request', 'ben@example.com'));
+        $this->assertSame(0, $sent('review_reminder', 'ben@example.com'));
+        $this->assertNotNull($late->fresh()->review_reminder_sent_at);
+
+        $this->travelTo(Carbon::parse('2026-11-28 10:05'));
+        $this->artisan('bookings:review-requests')->assertSuccessful();
+        $this->assertSame(0, $sent('review_final', 'ana@example.com'));
+        $this->assertSame(1, $sent('review_final', 'ben@example.com'));
     }
 
     public function test_a_guest_reviews_their_stay_once_within_14_days_and_it_shows_on_the_listing(): void

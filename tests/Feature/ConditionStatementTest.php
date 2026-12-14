@@ -169,7 +169,7 @@ class ConditionStatementTest extends TestCase
 
         $this->actingAs($this->staff)->getJson("/api/a/condition-statements/{$statement->id}")
             ->assertOk()
-            ->assertJsonPath('flagged.0.item', 'Counters')
+            ->assertJsonPath('flagged.0.item', 'Countertops')
             ->assertJsonPath('flagged.0.status', 'needs_attention');
 
         $this->actingAs($this->staff)->postJson("/api/a/condition-statements/{$statement->id}/countersign", ['signature' => self::SIGNATURE])

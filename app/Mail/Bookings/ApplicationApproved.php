@@ -6,9 +6,8 @@ use App\Models\Booking;
 use App\Models\Payment;
 
 /**
- * Staff approved a long-stay application and the saved card couldn't be
- * charged, so the guest pays the move-in payment themselves before the
- * approval runs out. Editable in Settings, Emails.
+ * Staff approved a long-stay application: the guest pays the move-in payment
+ * from the link before the approval runs out. Editable in Settings, Emails.
  */
 class ApplicationApproved extends BookingMail
 {

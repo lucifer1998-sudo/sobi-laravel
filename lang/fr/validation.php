@@ -189,6 +189,7 @@ return [
         'day' => 'jour',
         'deleted_at' => 'date de suppression',
         'description' => 'description',
+        'house_rules_text' => 'règlement intérieur',
         'display_type' => 'type d\'affichage',
         'district' => 'quartier',
         'duration' => 'durée',

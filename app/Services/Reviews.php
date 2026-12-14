@@ -18,8 +18,9 @@ use Illuminate\Validation\ValidationException;
  * syncs (an overall rating, six categories, a public comment and a private
  * note for the host), so the listing page shows and averages them together.
  *
- * The guest is asked 24 hours after check-out and can review from My Bookings
- * for 14 days after check-out. Reviews are published straight away; staff
+ * The guest is asked an hour after check-out, reminded at 24 hours and once
+ * more at 72 hours, and can review from My Bookings for 14 days after
+ * check-out. Reviews are published straight away; staff
  * can edit, delete and reply to them.
  */
 class Reviews
@@ -30,36 +31,59 @@ class Reviews
 
     public const WINDOW_DAYS = 14;
 
-    public const REQUEST_AFTER_HOURS = 24;
+    /**
+     * The review emails, by hours after the check-out time: the request, a
+     * reminder and a last reminder. Each is its own editable email (Settings,
+     * Emails), and the column records when it went.
+     */
+    public const EMAILS = [
+        ['hours' => 1, 'key' => 'review_request', 'column' => 'review_requested_at'],
+        ['hours' => 24, 'key' => 'review_reminder', 'column' => 'review_reminder_sent_at'],
+        ['hours' => 72, 'key' => 'review_final', 'column' => 'review_final_sent_at'],
+    ];
 
     /**
-     * Asks guests for a review 24 hours after their check-out time. Runs
-     * hourly from the scheduler.
+     * Sends the review emails that are due. Runs hourly from the scheduler,
+     * and stops for a stay once it's reviewed.
+     *
+     * A guest gets one email per run at most. When more than one is due (the
+     * scheduler was down, or a stay was entered late) only the latest goes,
+     * and the earlier ones are counted as sent, except that the first email a
+     * guest gets is always the request rather than a reminder.
      */
     public function sendRequests(): int
     {
         $bookings = Booking::with('property')
             ->where('source', Booking::SOURCE_SOBI)
             ->where('status', Booking::STATUS_BOOKED)
-            ->whereNull('review_requested_at')
+            ->whereNull('review_final_sent_at')
             ->whereBetween('check_out', [today()->subDays(self::WINDOW_DAYS)->toDateString(), today()->toDateString()])
             ->whereDoesntHave('review')
-            ->get()
-            ->filter(fn (Booking $booking) => $this->checkedOutAt($booking)->addHours(self::REQUEST_AFTER_HOURS)->lte(now()));
+            ->get();
 
+        $sent = 0;
         foreach ($bookings as $booking) {
-            $booking->update(['review_requested_at' => now()]);
+            $hoursSinceCheckout = $this->checkedOutAt($booking)->diffInHours(now(), false);
+            $due = array_values(array_filter(self::EMAILS, fn (array $email) => $hoursSinceCheckout >= $email['hours'] && ! $booking->{$email['column']}));
+            if (! $due) {
+                continue;
+            }
+
+            $email = $booking->review_requested_at ? end($due) : self::EMAILS[0];
+            $booking->update(array_fill_keys(array_column($due, 'column'), now()));
+            $sent++;
+
             if (! $booking->guest_email) {
                 continue;
             }
             try {
-                Mail::to($booking->guest_email)->locale($booking->guest_locale ?: 'en')->queue(new ReviewRequest($booking));
+                Mail::to($booking->guest_email)->locale($booking->guest_locale ?: 'en')->queue(new ReviewRequest($booking, $email['key']));
             } catch (\Throwable $e) {
-                Log::error('Could not send the review request', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
+                Log::error('Could not send a review email', ['booking' => $booking->reference, 'email' => $email['key'], 'error' => $e->getMessage()]);
             }
         }
 
-        return $bookings->count();
+        return $sent;
     }
 
     /**

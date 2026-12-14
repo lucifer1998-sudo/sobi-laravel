@@ -41,7 +41,8 @@ class BookingsController extends Controller
         $this->authorizeStaff();
 
         $query = Booking::with('property:id,name')
-            ->withExists(['payments as awaiting_zelle' => fn ($payments) => $payments->where('status', Payment::STATUS_AWAITING_ZELLE)]);
+            ->withExists(['payments as awaiting_zelle' => fn ($payments) => $payments->where('status', Payment::STATUS_AWAITING_ZELLE)])
+            ->withExists('rentalApplications');
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -68,7 +69,7 @@ class BookingsController extends Controller
             $kinds = array_filter(explode(',', $request->attention));
             $query->where(function ($attention) use ($kinds) {
                 if (in_array('application_to_review', $kinds, true)) {
-                    $attention->orWhere('status', Booking::STATUS_APPLIED);
+                    $attention->orWhere(fn ($q) => $q->where('status', Booking::STATUS_APPLIED)->whereHas('rentalApplications'));
                 }
                 if (in_array('id_to_review', $kinds, true)) {
                     $attention->orWhere(fn ($q) => $q->whereNotNull('verification_submitted_at')->whereNull('verified_at')->whereIn('status', [...Booking::HOLDING_STATUSES, ...Booking::CANDIDATE_STATUSES]));
@@ -527,7 +528,8 @@ class BookingsController extends Controller
     {
         $labels = [];
 
-        if ($booking->status === Booking::STATUS_APPLIED) {
+        // Until the rental application is in there is nothing to review.
+        if ($booking->status === Booking::STATUS_APPLIED && $booking->rental_applications_exists) {
             $labels[] = 'application_to_review';
         }
         if ($booking->verification_submitted_at && ! $booking->verified_at && $booking->isOpen()) {

@@ -70,10 +70,10 @@ return [
 
         'application_received' => [
             'subject' => 'We received your application for {listing}',
-            'badge' => 'Application received',
+            'badge' => 'Application started',
             'heading' => 'Thanks for applying',
-            'body' => "Hi {name},\n\nThanks for applying to stay at {listing} for {dates}. We've charged the application fee; nothing else is charged until your application is approved.\n\nTwo things to do next: fill in the rental application (from My Bookings) and upload a photo of your ID with the button below. The dates stay open to others until a guest is approved and pays, so the sooner you finish, the better.",
-            'cta' => 'Upload my ID',
+            'body' => "Hi {name},\n\nThanks for applying to stay at {listing} for {dates}. Nothing has been charged.\n\nNext, fill in the rental application with the button below and upload your documents, including a photo of your ID. We review it once it's in. If you're approved, we'll email you a link to pay the move-in payment, which includes the application fee.\n\nThe dates stay open to others until a guest is approved and pays, so the sooner you finish, the better.",
+            'cta' => 'Fill in the application',
         ],
 
         'application_approved' => [
@@ -127,6 +127,22 @@ return [
             'badge' => 'Your review',
             'heading' => 'How was your stay?',
             'body' => "Hi {name},\n\nThanks for staying at {listing}. We'd love to hear how it went: a few stars and a couple of sentences help the next guests and help us get better.\n\nYou can leave a review for 14 days after check-out.",
+            'cta' => 'Leave a review',
+        ],
+
+        'review_reminder' => [
+            'subject' => 'A minute to review {listing}?',
+            'badge' => 'Reminder',
+            'heading' => 'Got a minute?',
+            'body' => "Hi {name},\n\nA quick reminder that you can still review your stay at {listing}. It takes about a minute, and it helps the next guests choose.\n\nYou can leave a review for 14 days after check-out.",
+            'cta' => 'Leave a review',
+        ],
+
+        'review_final' => [
+            'subject' => 'Last reminder: review your stay at {listing}',
+            'badge' => 'Last reminder',
+            'heading' => 'How was {listing}?',
+            'body' => "Hi {name},\n\nThis is our last reminder about your stay at {listing}. If you have a minute, we'd really like to hear how it went.\n\nWe won't email you about it again.",
             'cta' => 'Leave a review',
         ],
 

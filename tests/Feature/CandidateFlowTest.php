@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Jobs\CreateHospitableReservation;
 use App\Mail\Bookings\ApplicationApproved;
 use App\Mail\Bookings\ApplicationReceived;
-use App\Mail\Bookings\BookingConfirmed;
 use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\CalendarDay;
@@ -116,23 +115,26 @@ class CandidateFlowTest extends TestCase
     }
 
     /**
-     * A guest applies for 1 Feb to 8 Mar 2027 and pays the application fee.
+     * A guest presses Reserve on 1 Feb to 8 Mar 2027. No card, nothing charged.
      */
     private function apply(string $email): Booking
     {
         $guest = User::factory()->create(['email' => $email, 'stripe_customer_id' => 'cus_'.Str::random(4)]);
 
-        $this->actingAs($guest)->postJson('/api/bookings', [
+        $this->actingAs($guest)->postJson('/api/bookings', $this->reserveDetails())
+            ->assertCreated()
+            ->assertJsonPath('client_secret', null)
+            ->assertJsonPath('application_url', fn ($url) => str_contains($url, 'signature='));
+
+        return Booking::where('user_id', $guest->id)->firstOrFail();
+    }
+
+    private function reserveDetails(): array
+    {
+        return [
             'property_id' => $this->property->id, 'check_in' => '2027-02-01', 'check_out' => '2027-03-08',
             'adults' => 2, 'trip_reason' => 'Work', 'pledge' => true, 'terms_accepted' => true,
-            'payment_method_id' => 'pm_'.Str::random(6),
-        ])->assertCreated();
-
-        $booking = Booking::where('user_id', $guest->id)->firstOrFail();
-        $this->invoices[$booking->payments()->where('kind', 'application')->value('stripe_invoice_id')] = 'paid';
-        $this->actingAs($guest)->postJson("/api/bookings/{$booking->reference}/confirm")->assertOk();
-
-        return $booking->fresh();
+        ];
     }
 
     private function withApplication(Booking $booking): Booking
@@ -150,33 +152,39 @@ class CandidateFlowTest extends TestCase
         return $this->actingAs($this->staff)->postJson("/api/a/bookings/{$booking->id}/accept");
     }
 
-    public function test_paying_the_application_fee_makes_an_application_that_holds_nothing(): void
+    public function test_reserving_a_long_stay_charges_nothing_and_holds_nothing(): void
     {
         $booking = $this->apply('ana@example.com');
 
         $this->assertSame(Booking::STATUS_APPLIED, $booking->status);
-        $this->assertSame(5000, $booking->amountPaid()); // only the application fee
+        $this->assertNull($booking->expires_at);
+        $this->assertSame(0, $booking->amountPaid());
+        $this->assertSame([], $this->invoices);
+        $this->assertSame(['move_in'], $booking->payments()->where('kind', '!=', 'rent')->pluck('kind')->all());
         $this->assertSame('scheduled', $booking->payments()->where('kind', 'move_in')->value('status'));
         $this->assertTrue(app(Availability::class)->check($this->property, Carbon::parse('2027-02-01'), Carbon::parse('2027-03-08'))['available']);
         Bus::assertNotDispatched(CreateHospitableReservation::class);
         Mail::assertQueued(ApplicationReceived::class, fn ($mail) => $mail->hasTo('ana@example.com'));
-        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::NEW_APPLICANT);
+        // Staff hear about it once the rental application is sent, not now.
+        Mail::assertNotQueued(StaffBookingAlert::class);
 
-        // My Bookings' "Fill in rental application" works for an applicant.
+        // The ID goes in with the application, so My Bookings doesn't ask for it separately.
+        $this->actingAs($booking->user)->getJson('/api/me/bookings')
+            ->assertJsonPath('0.needs_verification', false)
+            ->assertJsonPath('0.needs_application', true);
         $this->actingAs($booking->user)
             ->getJson("/api/me/bookings/{$booking->reference}/application-link")
             ->assertOk()
             ->assertJsonPath('url', fn ($url) => str_contains($url, 'signature='));
 
-        // "Verify my ID" works too, and staff can mark the ID verified while
-        // the application waits for a decision.
-        $this->actingAs($booking->user)
-            ->getJson("/api/me/bookings/{$booking->reference}/verification-link")
-            ->assertOk()
-            ->assertJsonPath('url', fn ($url) => str_contains($url, 'signature='));
-        $this->actingAs($this->staff)->postJson("/api/a/bookings/{$booking->id}/verify")->assertOk();
-        $this->assertNotNull($booking->fresh()->verified_at);
-        $this->assertSame(Booking::STATUS_APPLIED, $booking->fresh()->status);
+        // Pressing Reserve again is the same application.
+        $this->actingAs($booking->user)->postJson('/api/bookings', $this->reserveDetails())->assertCreated();
+        $this->assertSame(1, Booking::where('user_id', $booking->user_id)->count());
+
+        // Until the application is in, there's nothing for staff to review.
+        $this->actingAs($this->staff)->getJson('/api/a/bookings?attention=application_to_review')->assertJsonCount(0, 'data');
+        $this->withApplication($booking);
+        $this->actingAs($this->staff)->getJson('/api/a/bookings?attention=application_to_review')->assertJsonCount(1, 'data');
 
         // A second guest can apply for the same dates.
         $this->assertSame(Booking::STATUS_APPLIED, $this->apply('ben@example.com')->status);
@@ -187,43 +195,26 @@ class CandidateFlowTest extends TestCase
         $this->approve($this->apply('ana@example.com'))->assertStatus(422);
     }
 
-    public function test_approving_charges_the_saved_card_and_the_first_payer_gets_the_stay(): void
+    public function test_approval_emails_the_payment_link_and_the_first_payer_gets_the_stay(): void
     {
         $ana = $this->withApplication($this->apply('ana@example.com'));
         $ben = $this->apply('ben@example.com');
-
-        $this->approve($ana)->assertOk()->assertJsonPath('status', Booking::STATUS_BOOKED);
-
-        $this->assertSame('paid', $ana->payments()->where('kind', 'move_in')->value('status'));
-        $this->assertSame(Booking::STATUS_DATES_TAKEN, $ben->fresh()->status);
-        Bus::assertDispatched(CreateHospitableReservation::class, fn ($job) => $job->bookingId === $ana->id);
-        Mail::assertQueued(BookingConfirmed::class, fn ($mail) => $mail->hasTo('ana@example.com'));
-        Mail::assertNotQueued(ApplicationApproved::class);
-        $this->assertFalse(app(Availability::class)->check($this->property, Carbon::parse('2027-02-01'), Carbon::parse('2027-03-08'))['available']);
-
-        // Ben's page says the dates are gone and paying is refused.
-        $this->actingAs(User::find($ben->user_id))->getJson("/api/me/bookings/{$ben->reference}/move-in")->assertJsonPath('blocker', 'dates_taken');
-    }
-
-    public function test_when_the_card_needs_the_guest_they_pay_from_the_link(): void
-    {
-        $this->offSessionPays = false;
-        $ana = $this->withApplication($this->apply('ana@example.com'));
         $guest = User::find($ana->user_id);
 
         $this->approve($ana)->assertOk()->assertJsonPath('status', Booking::STATUS_APPROVED);
+        $this->assertSame([], $this->invoices); // nothing charged automatically
+        $this->assertNotNull($ana->fresh()->verified_at); // the ID was part of the application
         Mail::assertQueued(ApplicationApproved::class, fn ($mail) => $mail->hasTo('ana@example.com'));
 
+        // The move-in payment includes the application fee.
         $this->actingAs($guest)->getJson("/api/me/bookings/{$ana->reference}/move-in")
             ->assertOk()
             ->assertJsonPath('blocker', null)
-            ->assertJsonPath('payment.amount', fn ($amount) => $amount > 0);
+            ->assertJsonPath('payment.items', fn ($items) => collect($items)->firstWhere('key', 'application_fee')['amount'] === 5000);
 
         $secret = $this->actingAs($guest)->postJson("/api/me/bookings/{$ana->reference}/move-in", ['payment_method_id' => 'pm_new_card'])
             ->assertOk()
             ->json('client_secret');
-        // The invoice from the automatic try was replaced.
-        $this->assertCount(1, $this->voided);
         // While paying, the dates are held.
         $this->assertFalse(app(Availability::class)->check($this->property, Carbon::parse('2027-02-01'), Carbon::parse('2027-03-08'))['available']);
 
@@ -232,11 +223,15 @@ class CandidateFlowTest extends TestCase
             ->assertOk()
             ->assertJsonPath('status', Booking::STATUS_BOOKED);
         $this->assertSame('pm_new_card', $ana->fresh()->stripe_payment_method_id);
+        $this->assertSame(Booking::STATUS_DATES_TAKEN, $ben->fresh()->status);
+        Bus::assertDispatched(CreateHospitableReservation::class, fn ($job) => $job->bookingId === $ana->id);
+
+        // Ben's page says the dates are gone and paying is refused.
+        $this->actingAs(User::find($ben->user_id))->getJson("/api/me/bookings/{$ben->reference}/move-in")->assertJsonPath('blocker', 'dates_taken');
     }
 
     public function test_an_unpaid_approval_lapses_and_staff_can_approve_again(): void
     {
-        $this->offSessionPays = false;
         $ana = $this->withApplication($this->apply('ana@example.com'));
         $this->approve($ana)->assertOk();
 
@@ -253,7 +248,7 @@ class CandidateFlowTest extends TestCase
         $this->approve($ana)->assertOk()->assertJsonPath('status', Booking::STATUS_APPROVED);
     }
 
-    public function test_rejecting_a_candidate_keeps_the_application_fee(): void
+    public function test_rejecting_a_candidate_charges_nothing(): void
     {
         $ana = $this->apply('ana@example.com');
 

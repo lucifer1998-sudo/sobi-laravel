@@ -12,7 +12,7 @@ class PropertyTranslation extends Model
      * returns is either internal or never shown, so there is nothing to gain
      * from translating it.
      */
-    public const TRANSLATABLE = ['name', 'description'];
+    public const TRANSLATABLE = ['name', 'description', 'house_rules_text'];
 
     protected $fillable = [
         'property_id',

@@ -17,14 +17,13 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Long stays (30+ nights) are applications first. At checkout only the
- * application fee is charged (App\Services\BookingCheckout) and the booking
- * is "applied"; the dates stay open, on Sobi and in Hospitable, so several
- * candidates can apply for the same nights.
+ * Long stays (30+ nights) are applications first. Reserve charges nothing
+ * (App\Services\BookingCheckout): the booking is "applied" and the guest fills
+ * in the rental application, photo ID included. The dates stay open, on Sobi
+ * and in Hospitable, so several candidates can apply for the same nights.
  *
- *  1. approve(): staff approve a candidate. Sobi tries the move-in payment
- *     with the card saved at checkout straight away; if that doesn't go
- *     through, the guest is emailed a link to pay it themselves.
+ *  1. approve(): staff approve a candidate, and the guest is emailed a link
+ *     to pay the move-in payment (which includes the application fee).
  *  2. startPayment() / confirmPayment(): the guest pays from that page. The
  *     dates are held for a few minutes while they do, so two approved
  *     candidates can't pay for the same nights.
@@ -44,9 +43,10 @@ class CandidatePayment
     ) {}
 
     /**
-     * @return bool whether the move-in payment was charged and the stay booked
+     * Staff have reviewed the application, photo ID included, so approving
+     * also counts as verifying the ID.
      */
-    public function approve(Booking $booking): bool
+    public function approve(Booking $booking): void
     {
         if (! in_array($booking->status, [Booking::STATUS_APPLIED, Booking::STATUS_APPROVAL_LAPSED], true)) {
             abort(422, 'Only applications waiting for a decision can be approved.');
@@ -61,15 +61,10 @@ class CandidatePayment
             'status' => Booking::STATUS_APPROVED,
             'accepted_at' => now(),
             'approval_expires_at' => now()->addHours((int) Setting::get('approval_hours')),
+            'verified_at' => $booking->verified_at ?? now(),
         ]);
 
-        if ($booking->stripe_payment_method_id && $this->chargeSavedCard($booking)) {
-            return true;
-        }
-
         $this->tellGuest($booking, new ApplicationApproved($booking->loadMissing('property'), $this->moveInPayment($booking)));
-
-        return false;
     }
 
     /**
@@ -327,37 +322,6 @@ class CandidatePayment
     public function moveInPayment(Booking $booking): ?Payment
     {
         return $booking->payments()->where('kind', 'move_in')->first();
-    }
-
-    /**
-     * Tries the move-in payment off-session with the card saved at checkout.
-     */
-    private function chargeSavedCard(Booking $booking): bool
-    {
-        $payment = $this->moveInPayment($booking);
-
-        try {
-            if (! $payment->stripe_invoice_id) {
-                $invoice = $this->stripe->invoiceFor($booking->load('user', 'property'), $payment, $payment->discount > 0);
-                $payment->update(['stripe_invoice_id' => $invoice['invoice_id'], 'status' => Payment::STATUS_PENDING]);
-            }
-
-            $status = $this->stripe->payInvoice($payment->stripe_invoice_id, $booking->stripe_payment_method_id);
-            if ($status !== 'paid') {
-                throw new \RuntimeException("Stripe left the invoice {$status}.");
-            }
-
-            $invoice = $this->stripe->invoiceStatus($payment->stripe_invoice_id);
-            $this->booked($booking, $payment->fresh(), $invoice['payment_intent']);
-
-            return true;
-        } catch (\Throwable $e) {
-            // The guest pays from the link instead, which replaces this invoice.
-            Log::info('The move-in payment could not be charged automatically', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
-            $payment->update(['status' => Payment::STATUS_FAILED, 'failure_message' => $e->getMessage()]);
-
-            return false;
-        }
     }
 
     /**

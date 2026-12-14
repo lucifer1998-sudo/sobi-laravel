@@ -19,11 +19,11 @@ class SendReviewRequests extends Command
      *
      * @var string
      */
-    protected $description = 'Ask guests for a review 24 hours after check-out';
+    protected $description = 'Ask guests for a review after check-out, with two reminders';
 
     public function handle(Reviews $reviews): int
     {
-        $this->info('Asked '.$reviews->sendRequests().' guests for a review.');
+        $this->info('Sent '.$reviews->sendRequests().' review emails.');
 
         return self::SUCCESS;
     }
