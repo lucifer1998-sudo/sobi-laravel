@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Jobs\CreateHospitableReservation;
 use App\Mail\Bookings\ApplicationApproved;
-use App\Mail\Bookings\ApplicationReceived;
 use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\CalendarDay;
@@ -164,9 +163,9 @@ class CandidateFlowTest extends TestCase
         $this->assertSame('scheduled', $booking->payments()->where('kind', 'move_in')->value('status'));
         $this->assertTrue(app(Availability::class)->check($this->property, Carbon::parse('2027-02-01'), Carbon::parse('2027-03-08'))['available']);
         Bus::assertNotDispatched(CreateHospitableReservation::class);
-        Mail::assertQueued(ApplicationReceived::class, fn ($mail) => $mail->hasTo('ana@example.com'));
-        // Staff hear about it once the rental application is sent, not now.
-        Mail::assertNotQueued(StaffBookingAlert::class);
+        // No email: the guest is already on the application. Staff hear about
+        // it once the rental application is sent.
+        Mail::assertNothingQueued();
 
         // The ID goes in with the application, so My Bookings doesn't ask for it separately.
         $this->actingAs($booking->user)->getJson('/api/me/bookings')

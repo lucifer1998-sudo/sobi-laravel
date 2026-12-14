@@ -52,10 +52,11 @@ class StripeWebhookController extends Controller
         $payment = $invoiceId ? Payment::with('booking')->where('stripe_invoice_id', $invoiceId)->first() : null;
 
         if ($payment && in_array($event->type, ['invoice.paid', 'invoice.payment_succeeded'], true)) {
-            if ($payment->sequence === 1) {
-                $checkout->confirm($payment->booking);
-            } elseif ($payment->kind === 'move_in') {
+            // The move-in payment is checked first: on a long stay it is also payment 1.
+            if ($payment->kind === 'move_in') {
                 app(CandidatePayment::class)->confirmPayment($payment->booking);
+            } elseif ($payment->sequence === 1) {
+                $checkout->confirm($payment->booking);
             } elseif ($payment->status !== Payment::STATUS_PAID) {
                 $payment->update(['status' => Payment::STATUS_PAID, 'paid_at' => now(), 'failure_message' => null]);
             }

@@ -66,15 +66,6 @@ class EditableEmails
                     '{hours}' => 'Hours to verify',
                 ],
             ],
-            'application_received' => [
-                'name' => 'Long stay: application received',
-                'description' => 'Thanks the guest for applying, says nothing is charged until they are approved, and asks for the rental application with their ID (button to the application).',
-                'recipient' => 'Guest',
-                'sent_when' => 'Right after the guest presses Reserve on a stay of 30 nights or more.',
-                'setting' => 'application_received_email',
-                'lang' => 'emails.bookings.application_received',
-                'placeholders' => self::STAY,
-            ],
             'application_approved' => [
                 'name' => 'Long stay: approved, complete your booking',
                 'description' => 'Tells the guest their application is approved, with a button to pay the move-in payment before the approval runs out.',

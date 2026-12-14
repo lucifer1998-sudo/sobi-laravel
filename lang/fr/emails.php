@@ -68,14 +68,6 @@ return [
             'footnote' => 'Si nous ne recevons pas votre pièce d\'identité avant le :deadline, la réservation est annulée et remboursée, moins les frais non remboursables prévus par les conditions d\'annulation et les frais de traitement de la carte.',
         ],
 
-        'application_received' => [
-            'subject' => 'Nous avons reçu votre demande pour {listing}',
-            'badge' => 'Demande commencée',
-            'heading' => 'Merci pour votre demande',
-            'body' => "Bonjour {name},\n\nMerci pour votre demande de séjour à {listing} pour {dates}. Rien n'a été prélevé.\n\nRemplissez maintenant le dossier de location avec le bouton ci-dessous et envoyez vos documents, dont une photo de votre pièce d'identité. Nous l'examinerons dès réception. Si votre demande est approuvée, nous vous enverrons un lien pour régler le paiement d'entrée, qui comprend les frais de dossier.\n\nLes dates restent ouvertes aux autres jusqu'à ce qu'un voyageur soit approuvé et paie : mieux vaut terminer rapidement.",
-            'cta' => 'Remplir le dossier',
-        ],
-
         'application_approved' => [
             'subject' => 'Votre demande pour {listing} est approuvée : finalisez votre réservation',
             'badge' => 'Approuvée',

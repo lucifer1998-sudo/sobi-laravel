@@ -168,10 +168,9 @@ class BookingCheckout
             return $booking;
         });
 
+        // The guest goes straight on to the rental application, and staff
+        // hear about it once that is sent.
         if ($isApplication) {
-            // Staff hear about it once the rental application is in.
-            $this->verification->sendApplicationReceived($booking->fresh());
-
             return ['booking' => $booking->fresh(), 'client_secret' => null];
         }
 
@@ -224,7 +223,10 @@ class BookingCheckout
     {
         $first = $booking->payments()->where('sequence', 1)->first();
 
-        if (! $first || ! $first->stripe_invoice_id || $first->status === Payment::STATUS_PAID) {
+        // A long stay's first payment is the move-in payment, which
+        // App\Services\CandidatePayment confirms. Treating it as a short stay
+        // here would put the booking back to waiting for review.
+        if (! $first || $first->kind === 'move_in' || ! $first->stripe_invoice_id || $first->status === Payment::STATUS_PAID) {
             return $booking;
         }
 

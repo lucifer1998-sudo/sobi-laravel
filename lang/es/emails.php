@@ -68,14 +68,6 @@ return [
             'footnote' => 'Si no recibimos tu documento antes del :deadline, la reserva se cancela y se reembolsa, menos la tarifa no reembolsable de la política de cancelación y las comisiones de procesamiento de la tarjeta.',
         ],
 
-        'application_received' => [
-            'subject' => 'Hemos recibido tu solicitud para {listing}',
-            'badge' => 'Solicitud iniciada',
-            'heading' => 'Gracias por tu solicitud',
-            'body' => "Hola {name}:\n\nGracias por solicitar una estancia en {listing} para {dates}. No se ha cobrado nada.\n\nAhora rellena la solicitud de alquiler con el botón de abajo y sube tus documentos, incluida una foto de tu documento de identidad. La revisaremos en cuanto la recibamos. Si te aprobamos, te enviaremos un enlace para pagar el pago de entrada, que incluye la tarifa de solicitud.\n\nLas fechas siguen disponibles para otros hasta que un huésped sea aprobado y pague, así que cuanto antes termines, mejor.",
-            'cta' => 'Rellenar la solicitud',
-        ],
-
         'application_approved' => [
             'subject' => 'Has sido aprobado para {listing}: completa tu reserva',
             'badge' => 'Aprobada',

@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Jobs\CreateHospitableReservation;
+use App\Mail\Bookings\BookingConfirmed;
 use App\Mail\Bookings\RentReminder;
 use App\Mail\Bookings\ScheduledPaymentFailed;
 use App\Mail\Bookings\StaffBookingAlert;
+use App\Mail\Bookings\VerificationRequest;
 use App\Mail\Bookings\ZelleInstructions;
 use App\Models\Booking;
 use App\Models\CalendarDay;
@@ -229,6 +231,27 @@ class PaymentMethodsTest extends TestCase
             ->assertJsonPath('client_secret', null)
             ->assertJsonPath('booking.status', Booking::STATUS_BOOKED);
         $this->assertSame(Payment::STATUS_PROCESSING, $booking->payments()->where('kind', 'move_in')->value('status'));
+    }
+
+    public function test_stripes_webhooks_for_a_paid_move_in_payment_book_the_stay_once(): void
+    {
+        $booking = $this->approvedCandidate();
+        $secret = $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in", ['payment_method_id' => 'pm_card_1'])
+            ->assertOk()->json('client_secret');
+        $invoiceId = substr($secret, strlen('secret_'));
+        $this->invoices[$invoiceId] = 'paid';
+
+        // Stripe sends both events for one paid invoice.
+        $this->webhook('invoice.paid', $invoiceId);
+        $this->webhook('invoice.payment_succeeded', $invoiceId);
+
+        $booking->refresh();
+        $this->assertSame(Booking::STATUS_BOOKED, $booking->status);
+        $this->assertNull($booking->expires_at);
+        $this->assertNotNull($booking->accepted_at);
+        Bus::assertDispatchedTimes(CreateHospitableReservation::class, 1);
+        Mail::assertNotQueued(VerificationRequest::class);
+        Mail::assertQueued(BookingConfirmed::class, 1);
     }
 
     public function test_zelle_waits_for_staff_and_the_first_to_pay_still_wins(): void

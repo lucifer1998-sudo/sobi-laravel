@@ -68,14 +68,6 @@ return [
             'footnote' => 'If we don\'t receive your ID by :deadline, the booking is cancelled and refunded, minus the non-refundable fee in the cancellation policy and the card processing fees.',
         ],
 
-        'application_received' => [
-            'subject' => 'We received your application for {listing}',
-            'badge' => 'Application started',
-            'heading' => 'Thanks for applying',
-            'body' => "Hi {name},\n\nThanks for applying to stay at {listing} for {dates}. Nothing has been charged.\n\nNext, fill in the rental application with the button below and upload your documents, including a photo of your ID. We review it once it's in. If you're approved, we'll email you a link to pay the move-in payment, which includes the application fee.\n\nThe dates stay open to others until a guest is approved and pays, so the sooner you finish, the better.",
-            'cta' => 'Fill in the application',
-        ],
-
         'application_approved' => [
             'subject' => 'You\'re approved for {listing}: complete your booking',
             'badge' => 'Approved',

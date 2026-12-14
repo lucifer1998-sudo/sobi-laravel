@@ -381,15 +381,11 @@ class BookingsController extends Controller
             }
             $booking->deposit_refunded_at = now();
         } elseif ($action === 'resend-verification') {
-            if ($booking->source !== Booking::SOURCE_SOBI || ! $booking->isOpen() || $booking->verified_at) {
+            // An applicant's ID goes in with the rental application, so they get the application link instead.
+            if ($booking->source !== Booking::SOURCE_SOBI || ! $booking->isOpen() || $booking->isCandidate() || $booking->verified_at) {
                 abort(422, 'This booking does not need verifying.');
             }
-            // Candidates have no verification deadline, so they get the application email again.
-            if ($booking->isCandidate()) {
-                app(BookingVerification::class)->sendApplicationReceived($booking);
-            } else {
-                app(BookingVerification::class)->sendRequest($booking);
-            }
+            app(BookingVerification::class)->sendRequest($booking);
 
             return response()->json($this->detail($booking->fresh(['property'])));
         } elseif ($action === 'reject' && $booking->isCandidate()) {

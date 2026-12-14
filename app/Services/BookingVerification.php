@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Mail\Bookings\ApplicationReceived;
 use App\Mail\Bookings\StaffBookingAlert;
 use App\Mail\Bookings\VerificationRequest;
 use App\Models\Booking;
@@ -40,26 +39,6 @@ class BookingVerification
 
         return rtrim((string) config('services.frontend.url'), '/').$prefix
             ."/verify?reference={$booking->reference}&{$query}";
-    }
-
-    /**
-     * The long-stay version: thanks for applying, with a button to the rental
-     * application. The photo ID is one of the application's documents, so
-     * there is no separate ID request.
-     */
-    public function sendApplicationReceived(Booking $booking): void
-    {
-        if (! $booking->guest_email) {
-            return;
-        }
-
-        try {
-            Mail::to($booking->guest_email)
-                ->locale($booking->guest_locale ?: 'en')
-                ->queue(new ApplicationReceived($booking->loadMissing('property'), app(BookingApplication::class)->applyUrl($booking)));
-        } catch (\Throwable $e) {
-            Log::error('Could not send the application email', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
-        }
     }
 
     public function sendRequest(Booking $booking): void
