@@ -20,7 +20,7 @@ class ApplicationApproved extends BookingMail
     {
         $wording = $this->editableWording('application_approved', [
             '{amount}' => $this->money($this->payment->amount),
-            '{deadline}' => $this->booking->approval_expires_at->copy()->locale(app()->getLocale())->isoFormat('LLL'),
+            '{deadline}' => $this->dayAndTime($this->booking->approval_expires_at),
         ]);
 
         return [

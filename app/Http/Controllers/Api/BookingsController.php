@@ -16,6 +16,7 @@ use App\Services\BookingLifecycle;
 use App\Services\BookingVerification;
 use App\Services\CancellationRefund;
 use App\Services\CandidatePayment;
+use App\Services\ConditionStatements;
 use App\Services\HospitableWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -609,6 +610,9 @@ class BookingsController extends Controller
             'fees_total' => $booking->fees_total,
             'discount_total' => $booking->discount_total,
             'price_breakdown' => $booking->price_breakdown,
+            // What Stripe kept from the payments made so far. Each fee is read
+            // from Stripe once, then kept on the payment.
+            'stripe_fees' => app(BookingLifecycle::class)->stripeFees($booking),
             'can_change' => $booking->source !== Booking::SOURCE_HOSPITABLE,
             'verification_requested_at' => $booking->verification_requested_at,
             'verification_submitted_at' => $booking->verification_submitted_at,
@@ -629,6 +633,7 @@ class BookingsController extends Controller
             'condition_statement' => $booking->conditionStatement ? [
                 'id' => $booking->conditionStatement->id,
                 'emailed_at' => $booking->conditionStatement->emailed_at,
+                'form_url' => app(ConditionStatements::class)->formUrl($booking->conditionStatement),
                 'submitted_at' => $booking->conditionStatement->submitted_at,
                 'signed_at' => $booking->conditionStatement->signed_at,
                 'flagged' => count($booking->conditionStatement->flagged()),

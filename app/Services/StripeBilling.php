@@ -363,7 +363,7 @@ class StripeBilling
      */
     private function describe(array $item, Booking $booking): string
     {
-        $stay = $booking->check_in->format('j M Y').' to '.$booking->check_out->format('j M Y');
+        $stay = $booking->check_in->format('M j, Y').' to '.$booking->check_out->format('M j, Y');
 
         return match ($item['key']) {
             'other_fee' => $item['name']['en'] ?? 'Fee',

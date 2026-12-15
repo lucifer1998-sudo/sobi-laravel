@@ -48,7 +48,7 @@ return [
     ],
 
     'condition' => [
-        'instructions' => 'Completa esta lista en los tres días siguientes a tu llegada. Ve habitación por habitación: marca lo que está en buen estado y describe lo que necesita atención o está dañado, con fotos. Sé concreto y detallado. La revisamos contigo y la firmamos, y cada parte guarda una copia. Se usa en la inspección previa a la salida y para decidir si se retiene parte del depósito por limpieza o reparaciones.',
+        'instructions' => 'Completa esta lista en los tres días siguientes a tu llegada, o antes de tu salida si tu estancia es más corta. Ve habitación por habitación: marca lo que está en buen estado y describe lo que necesita atención o está dañado, con fotos. Sé concreto y detallado. La revisamos y la firmamos, y cada parte guarda una copia. Cuando te vas, comparamos el apartamento con ella, también para decidir si se retiene parte de un depósito por limpieza o reparaciones.',
         'acknowledgment' => 'Confirmo que todos los detectores de humo, detectores de monóxido de carbono y extintores se probaron en mi presencia y funcionan, y que se me explicó la prueba. Me comprometo a probar los detectores al menos una vez al mes y a comunicar por escrito cualquier problema al propietario o gestor.',
     ],
 
@@ -101,9 +101,9 @@ return [
 
         'condition_statement' => [
             'subject' => 'Tu declaración del estado de {listing}',
-            'badge' => 'Antes de mudarte',
+            'badge' => 'Antes de tu estancia',
             'heading' => 'Revisa el estado del apartamento',
-            'body' => "Hola {name}:\n\nTu estancia en {listing} empieza el {check_in}. Revisa la declaración del estado del apartamento en los tres días siguientes a tu llegada: habitación por habitación, marca lo que está bien y describe lo que no, con fotos.\n\nTe protege: es con lo que se compara el apartamento cuando te vas y se devuelve el depósito. Si todo está en orden, cada habitación lleva unos segundos.",
+            'body' => "Hola {name}:\n\nTu estancia en {listing} empieza el {check_in}. Revisa la declaración del estado del apartamento en los tres días siguientes a tu llegada, o antes de tu salida si tu estancia es más corta: habitación por habitación, marca lo que está bien y describe lo que no, con fotos.\n\nTe protege: es con lo que se compara el apartamento cuando te vas, para que no se te cobre nada que ya estuviera así. Si todo está en orden, cada habitación lleva unos segundos.",
             'cta' => 'Rellenar la declaración',
         ],
 

@@ -224,7 +224,24 @@ class CandidatePayment
      */
     public function options(Booking $booking): array
     {
-        return $booking->price_breakdown['payment_options'] ?? ['card' => true, 'ach' => false, 'zelle' => false];
+        $options = $booking->price_breakdown['payment_options'] ?? ['card' => true, 'ach' => false, 'zelle' => false];
+
+        // Zelle needs somewhere to send the money: the listing's details as they are now.
+        if ($options['zelle'] && ! $this->zelleAccount($booking)) {
+            $options['zelle'] = false;
+        }
+
+        return $options;
+    }
+
+    /**
+     * The listing's Zelle details, or null when it has none.
+     *
+     * @return array{recipient: string, handle: string, note: string}|null
+     */
+    public function zelleAccount(Booking $booking): ?array
+    {
+        return $booking->property?->bookingSettings?->zelleAccount();
     }
 
     /**

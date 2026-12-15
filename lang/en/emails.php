@@ -48,7 +48,7 @@ return [
     ],
 
     'condition' => [
-        'instructions' => "Complete this checklist within three days of moving in. Go room by room: mark what's in good condition, and describe anything that needs attention or is damaged, with photos. Be specific and detailed. We review it with you and sign it, and each of us keeps a copy. It's used at the pre-move-out inspection and when deciding whether any of the deposit is kept for cleaning or repairs.",
+        'instructions' => "Complete this checklist within three days of arriving, or before you check out if your stay is shorter. Go room by room: mark what's in good condition, and describe anything that needs attention or is damaged, with photos. Be specific and detailed. We review it and sign it, and each of us keeps a copy. When you check out, the apartment is compared with it, including when deciding whether any deposit is kept for cleaning or repairs.",
         'acknowledgment' => 'I acknowledge that all smoke detectors, carbon monoxide detectors and fire extinguishers were tested in my presence and found to be in working order, and that the testing was explained to me. I agree to test all detectors at least once a month and to report any problems to the landlord or manager in writing.',
     ],
 
@@ -101,9 +101,9 @@ return [
 
         'condition_statement' => [
             'subject' => 'Your condition statement for {listing}',
-            'badge' => 'Before you move in',
+            'badge' => 'Before your stay',
             'heading' => 'Check the apartment\'s condition',
-            'body' => "Hi {name},\n\nYour stay at {listing} starts on {check_in}. Please go through the apartment's condition statement within three days of moving in: room by room, mark what's fine and describe anything that isn't, with photos.\n\nIt protects you: it's what the apartment is compared with when you move out and the deposit is returned. Most rooms take a few seconds if everything is in order.",
+            'body' => "Hi {name},\n\nYour stay at {listing} starts on {check_in}. Please go through the apartment's condition statement within three days of arriving, or before you check out if your stay is shorter: room by room, mark what's fine and describe anything that isn't, with photos.\n\nIt protects you: it's what the apartment is compared with when you check out, so you aren't charged for anything that was already there. Most rooms take a few seconds if everything is in order.",
             'cta' => 'Fill in the condition statement',
         ],
 

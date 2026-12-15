@@ -97,13 +97,13 @@ abstract class BookingMail extends Mailable implements ShouldQueue
     }
 
     /**
-     * The business's Zelle details (Settings, Payments), for Zelle emails.
+     * The listing's Zelle details, for Zelle emails.
      *
      * @return array<string, string>
      */
     protected function zellePlaceholders(): array
     {
-        $zelle = Setting::get('zelle') ?? [];
+        $zelle = $this->booking->property?->bookingSettings?->zelleAccount() ?? [];
 
         return [
             '{zelle_recipient}' => $zelle['recipient'] ?? '',
@@ -139,9 +139,18 @@ abstract class BookingMail extends Mailable implements ShouldQueue
         return $symbol.number_format($cents / 100, $cents % 100 === 0 ? 0 : 2);
     }
 
+    /**
+     * Month first in every language, the US way: "March 4, 2027", "marzo 4, 2027".
+     */
     protected function day($date): string
     {
-        return $date->copy()->locale(app()->getLocale())->isoFormat('LL');
+        return $date->copy()->locale(app()->getLocale())->isoFormat('MMMM D, YYYY');
+    }
+
+    /** The same, with the time as the language writes it (8:30 PM, 20:30). */
+    protected function dayAndTime($date): string
+    {
+        return $date->copy()->locale(app()->getLocale())->isoFormat('MMMM D, YYYY LT');
     }
 
     protected function stayDates(): string

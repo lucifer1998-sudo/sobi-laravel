@@ -48,7 +48,7 @@ return [
     ],
 
     'condition' => [
-        'instructions' => "Remplissez cette liste dans les trois jours suivant votre arrivée. Pièce par pièce : indiquez ce qui est en bon état et décrivez ce qui demande une intervention ou est abîmé, avec des photos. Soyez précis et détaillé. Nous la vérifions avec vous et la signons, et chacun en garde une copie. Elle sert lors de l'inspection avant le départ et pour décider si une partie du dépôt est retenue pour le ménage ou des réparations.",
+        'instructions' => "Remplissez cette liste dans les trois jours suivant votre arrivée, ou avant votre départ si votre séjour est plus court. Pièce par pièce : indiquez ce qui est en bon état et décrivez ce qui demande une intervention ou est abîmé, avec des photos. Soyez précis et détaillé. Nous la vérifions et la signons, et chacun en garde une copie. À votre départ, le logement est comparé avec elle, y compris pour décider si une partie d'un dépôt est retenue pour le ménage ou des réparations.",
         'acknowledgment' => "Je reconnais que tous les détecteurs de fumée, détecteurs de monoxyde de carbone et extincteurs ont été testés en ma présence et fonctionnent, et que le test m'a été expliqué. Je m'engage à tester les détecteurs au moins une fois par mois et à signaler par écrit tout problème au propriétaire ou au gestionnaire.",
     ],
 
@@ -101,9 +101,9 @@ return [
 
         'condition_statement' => [
             'subject' => 'Votre état des lieux pour {listing}',
-            'badge' => 'Avant votre arrivée',
+            'badge' => 'Avant votre séjour',
             'heading' => 'Vérifiez l\'état du logement',
-            'body' => "Bonjour {name},\n\nVotre séjour à {listing} commence le {check_in}. Merci de remplir l'état des lieux dans les trois jours suivant votre arrivée : pièce par pièce, indiquez ce qui va bien et décrivez ce qui ne va pas, avec des photos.\n\nIl vous protège : c'est la référence au moment de votre départ et du remboursement du dépôt. Si tout est en ordre, chaque pièce ne prend que quelques secondes.",
+            'body' => "Bonjour {name},\n\nVotre séjour à {listing} commence le {check_in}. Merci de remplir l'état des lieux dans les trois jours suivant votre arrivée, ou avant votre départ si votre séjour est plus court : pièce par pièce, indiquez ce qui va bien et décrivez ce qui ne va pas, avec des photos.\n\nIl vous protège : c'est la référence au moment de votre départ, pour qu'on ne vous facture rien qui était déjà là. Si tout est en ordre, chaque pièce ne prend que quelques secondes.",
             'cta' => 'Remplir l\'état des lieux',
         ],
 

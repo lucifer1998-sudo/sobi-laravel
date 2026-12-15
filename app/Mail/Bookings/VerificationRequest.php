@@ -19,7 +19,7 @@ class VerificationRequest extends BookingMail
 
     protected function message(): array
     {
-        $deadline = $this->booking->expires_at->copy()->locale(app()->getLocale())->isoFormat('LLL');
+        $deadline = $this->dayAndTime($this->booking->expires_at);
         $wording = $this->editableWording('verification', [
             '{deadline}' => $deadline,
             '{hours}' => (string) Setting::get('verification_hours'),

@@ -694,4 +694,23 @@ class QuoteTest extends TestCase
             ->assertJsonPath('days.0.price', 11000)
             ->assertJsonPath('from_price', 11000);
     }
+
+    // Staff's cost breakdown lists every line, the discount and the taxes, and
+    // reads them as adding up to the total.
+    public function test_the_lines_less_the_discount_plus_taxes_make_the_total(): void
+    {
+        $this->settings([
+            'markup_percent' => 10, 'cleaning_fee' => 9500, 'security_deposit' => 50000,
+            'application_fee' => 5000, 'moving_costs' => 20000, 'long_cleaning_fee' => 15000, 'long_cleaning_fee_mode' => 'per_stay',
+        ]);
+        $this->tax('state', 'State lodging tax', 0.1, ['nightly-rate', 'cleaning-fees']);
+        $this->addPromotion('SAVE10', ['percent_off' => 10]);
+
+        foreach ([['2026-12-10', '2026-12-13'], ['2027-03-15', '2027-05-20']] as [$checkIn, $checkOut]) {
+            $quote = $this->quote($checkIn, $checkOut, [], 'SAVE10');
+
+            $sum = array_sum(array_column($quote['lines'], 'amount')) - ($quote['discount']['amount'] ?? 0) + $quote['tax_total'];
+            $this->assertSame($quote['total'], $sum, "{$checkIn} to {$checkOut}");
+        }
+    }
 }

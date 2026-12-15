@@ -118,21 +118,22 @@ class ConditionStatementsController extends Controller
 
     /**
      * Makes the statement now and emails it, instead of waiting for the day
-     * before check-in (e.g. a stay booked late, or the email was lost).
+     * before check-in (e.g. a stay booked late, or the email was lost). A
+     * guest with no email (most Airbnb guests) just gets the statement made,
+     * and staff copy its link from the booking page.
      */
     public function send(int $bookingId, ConditionStatements $statements): JsonResponse
     {
         $booking = Booking::with('property')->findOrFail($bookingId);
 
-        if (! $booking->needsRentalApplication() || $booking->status !== Booking::STATUS_BOOKED) {
-            abort(422, 'Only booked stays of 30 nights or more have a condition statement.');
+        if ($booking->status !== Booking::STATUS_BOOKED) {
+            abort(422, 'Only booked stays have a condition statement.');
         }
-
-        $statement = $booking->conditionStatement ?? $statements->createFor($booking);
-        if ($statement->submitted_at) {
+        if ($booking->conditionStatement?->submitted_at) {
             abort(422, 'The guest has already sent this statement.');
         }
-        $statements->email($statement->fresh('booking.property'));
+
+        $statements->send($booking);
 
         // The booking page sends this and expects the booking back, like its other actions.
         return app(BookingsController::class)->show($booking->id);

@@ -23,7 +23,7 @@ Route::middleware('signed')->group(function () {
         ->middleware('throttle:10,1');
 });
 
-// A long stay's condition statement, through the token in its email (or My
+// A stay's condition statement, through the token in its email (or My
 // Bookings): the form reads it, saves drafts, takes photos, then the signature.
 Route::prefix('condition-statements/{token}')->middleware('throttle:60,1')->group(function () {
     Route::get('/', [\App\Http\Controllers\Api\ConditionStatementFormController::class, 'show']);
@@ -154,8 +154,6 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('a/settings')->middleware('role.any:owner,staff')->group(function () {
         Route::get('rules', [\App\Http\Controllers\Api\SettingsController::class, 'rules']);
         Route::post('rules', [\App\Http\Controllers\Api\SettingsController::class, 'updateRules']);
-        Route::get('payments', [\App\Http\Controllers\Api\SettingsController::class, 'payments']);
-        Route::post('payments', [\App\Http\Controllers\Api\SettingsController::class, 'updatePayments']);
         Route::get('emails', [\App\Http\Controllers\Api\SettingsController::class, 'emails']);
         Route::get('emails/{key}', [\App\Http\Controllers\Api\SettingsController::class, 'email']);
         Route::post('emails/{key}', [\App\Http\Controllers\Api\SettingsController::class, 'updateEmail']);

@@ -15,7 +15,6 @@ use App\Models\Payment;
 use App\Models\Property;
 use App\Models\PropertyBookingSettings;
 use App\Models\RentalApplication;
-use App\Models\Setting;
 use App\Models\User;
 use App\Services\StripeBilling;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -66,6 +65,7 @@ class PaymentMethodsTest extends TestCase
             'property_id' => $this->property->id,
             'application_fee' => 5000,
             'payment_methods' => ['short' => ['ach' => true], 'long' => ['ach' => true, 'zelle' => true]],
+            'zelle_details' => ['recipient' => 'Sobi Rentals LLC', 'handle' => 'pay@sobirentals.com', 'note' => ''],
         ]);
         $date = Carbon::parse('2026-10-01');
         for ($i = 0; $i < 250; $i++) {
@@ -75,7 +75,6 @@ class PaymentMethodsTest extends TestCase
             ]);
             $date->addDay();
         }
-        Setting::put('zelle', ['recipient' => 'Sobi Rentals LLC', 'handle' => 'pay@sobirentals.com', 'note' => '']);
 
         $test = $this;
         $this->app->instance(StripeBilling::class, new class($test) extends StripeBilling
@@ -143,6 +142,7 @@ class PaymentMethodsTest extends TestCase
     {
         $this->actingAs($this->staff)->getJson("/api/a/listings/{$this->property->id}/booking-settings")
             ->assertJsonPath('payment_methods.long.zelle', true)
+            ->assertJsonPath('zelle_details.handle', 'pay@sobirentals.com')
             ->assertJsonPath('zelle_min_nights', 60);
 
         $quote = fn ($in, $out) => $this->postJson("/api/properties/{$this->property->id}/quote", ['check_in' => $in, 'check_out' => $out, 'adults' => 2])->json('payment_options');
@@ -150,6 +150,16 @@ class PaymentMethodsTest extends TestCase
         $this->assertSame(['card' => true, 'ach' => true, 'zelle' => false], $quote('2026-10-10', '2026-10-13'));
         $this->assertSame(['card' => true, 'ach' => true, 'zelle' => false], $quote('2027-01-01', '2027-02-15')); // 45 nights
         $this->assertSame(['card' => true, 'ach' => true, 'zelle' => true], $quote('2027-01-01', '2027-03-05')); // 63 nights
+
+        // Zelle needs the listing's Zelle email or phone.
+        $this->actingAs($this->staff)->postJson("/api/a/listings/{$this->property->id}/booking-settings", [
+            'payment_methods' => ['short' => ['ach' => true], 'long' => ['ach' => true, 'zelle' => true]],
+            'zelle_details' => ['recipient' => 'Owner', 'handle' => '', 'note' => ''],
+        ])->assertJsonValidationErrors('zelle_details.handle');
+        PropertyBookingSettings::where('property_id', $this->property->id)->update(['zelle_details' => null]);
+        $this->assertFalse($quote('2027-01-01', '2027-03-05')['zelle']);
+        PropertyBookingSettings::where('property_id', $this->property->id)->update(['zelle_details' => json_encode(['handle' => 'owner@example.com'])]);
+        $this->assertTrue($quote('2027-01-01', '2027-03-05')['zelle']);
 
         $this->actingAs($this->staff)->postJson("/api/a/listings/{$this->property->id}/booking-settings", ['payment_methods' => ['short' => ['ach' => false], 'long' => ['ach' => false, 'zelle' => false]]])
             ->assertOk()
@@ -383,11 +393,17 @@ class PaymentMethodsTest extends TestCase
             ->assertJsonPath('payment_method_type', 'us_bank_account');
     }
 
-    public function test_staff_set_the_zelle_details(): void
+    public function test_staff_set_the_zelle_details_per_listing(): void
     {
-        $this->actingAs($this->staff)->postJson('/api/a/settings/payments', ['recipient' => 'Sobi LLC', 'handle' => '555-0100', 'note' => 'Memo please'])
+        $this->actingAs($this->staff)->postJson("/api/a/listings/{$this->property->id}/booking-settings", [
+            'zelle_details' => ['recipient' => ' Owner LLC ', 'handle' => '555-0100', 'note' => 'Memo please'],
+        ])
             ->assertOk()
-            ->assertJsonPath('handle', '555-0100');
-        $this->actingAs($this->guest)->getJson('/api/a/settings/payments')->assertForbidden();
+            ->assertJsonPath('zelle_details', ['recipient' => 'Owner LLC', 'handle' => '555-0100', 'note' => 'Memo please']);
+
+        // The guest's Zelle instructions use this listing's details.
+        $booking = $this->approvedCandidate();
+        $this->actingAs($this->guest)->postJson("/api/me/bookings/{$booking->reference}/move-in/zelle")->assertOk();
+        Mail::assertQueued(ZelleInstructions::class, fn ($mail) => str_contains($mail->render(), '555-0100') && str_contains($mail->render(), 'Owner LLC'));
     }
 }

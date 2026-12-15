@@ -65,6 +65,10 @@ class BookingSettingsController extends Controller
             'payment_methods.short.ach' => 'boolean',
             'payment_methods.long.ach' => 'boolean',
             'payment_methods.long.zelle' => 'boolean',
+            'zelle_details' => 'sometimes|array',
+            'zelle_details.recipient' => 'nullable|string|max:120',
+            'zelle_details.handle' => 'nullable|string|max:120|required_if_accepted:payment_methods.long.zelle',
+            'zelle_details.note' => 'nullable|string|max:500',
             'cleaning_fee' => 'sometimes|integer|min:0|max:'.self::MAX_AMOUNT,
             'cleaning_fee_mode' => 'sometimes|in:per_stay,per_night',
             'pet_fee' => 'sometimes|integer|min:0|max:'.self::MAX_AMOUNT,
@@ -88,7 +92,9 @@ class BookingSettingsController extends Controller
             ...$this->cancellationRules('long_cancellation_policy'),
             ...$this->otherFeeRules('other_fees', PropertyBookingSettings::OTHER_FEE_MODES),
             ...$this->otherFeeRules('long_other_fees', PropertyBookingSettings::LONG_OTHER_FEE_MODES),
-        ], [], [
+        ], [
+            'zelle_details.handle.required_if_accepted' => 'Add the Zelle email or phone number guests send the money to, or turn Zelle off.',
+        ], [
             'other_fees.*.name.en' => 'fee name',
             'other_fees.*.amount' => 'fee amount',
             'long_other_fees.*.name.en' => 'fee name',
@@ -105,6 +111,14 @@ class BookingSettingsController extends Controller
                     'ach' => (bool) ($validated['payment_methods']['long']['ach'] ?? false),
                     'zelle' => (bool) ($validated['payment_methods']['long']['zelle'] ?? false),
                 ],
+            ];
+        }
+
+        if (array_key_exists('zelle_details', $validated)) {
+            $settings->zelle_details = [
+                'recipient' => trim((string) ($validated['zelle_details']['recipient'] ?? '')),
+                'handle' => trim((string) ($validated['zelle_details']['handle'] ?? '')),
+                'note' => trim((string) ($validated['zelle_details']['note'] ?? '')),
             ];
         }
 
@@ -315,6 +329,11 @@ class BookingSettingsController extends Controller
                     'ach' => (bool) ($settings->payment_methods['long']['ach'] ?? false),
                     'zelle' => (bool) ($settings->payment_methods['long']['zelle'] ?? false),
                 ],
+            ],
+            'zelle_details' => [
+                'recipient' => $settings->zelle_details['recipient'] ?? '',
+                'handle' => $settings->zelle_details['handle'] ?? '',
+                'note' => $settings->zelle_details['note'] ?? '',
             ],
             'zelle_min_nights' => PropertyBookingSettings::ZELLE_MIN_NIGHTS,
             'cancellation_policy' => $settings->cancellationPolicy('short'),

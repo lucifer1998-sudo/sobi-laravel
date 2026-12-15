@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Booking;
 use App\Models\Property;
-use App\Models\Setting;
 use App\Services\BookingApplication;
 use App\Services\BookingCheckout;
 use App\Services\BookingVerification;
@@ -210,7 +209,7 @@ class GuestBookingsController extends Controller
             'payment' => $candidates->moveInPayment($booking)?->only(['sequence', 'status', 'amount', 'discount', 'items']),
             'blocker' => $candidates->payBlocker($booking),
             'options' => $options,
-            'zelle' => $options['zelle'] ? Setting::get('zelle') : null,
+            'zelle' => $options['zelle'] ? $candidates->zelleAccount($booking) : null,
         ]);
     }
 
@@ -358,7 +357,7 @@ class GuestBookingsController extends Controller
         }
 
         $payment = $candidates->moveInPayment($booking);
-        $account = Setting::get('zelle') ?? [];
+        $account = $candidates->zelleAccount($booking) ?? [];
 
         return [
             'state' => $state,

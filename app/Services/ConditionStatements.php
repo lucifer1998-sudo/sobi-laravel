@@ -35,25 +35,38 @@ class ConditionStatements
     public const DISK = 'local';
 
     /**
-     * Long stays checking in tomorrow (or today, if booked late) that don't
-     * have a statement yet. Runs daily from the scheduler.
+     * Booked Sobi and manual stays checking in tomorrow (or today, if booked
+     * late) that don't have a statement yet, whatever their length. Hospitable
+     * bookings are left to staff, who send them from the booking page. Runs
+     * daily from the scheduler.
      */
     public function sendDue(): int
     {
         $bookings = Booking::with('property')
-            ->where('source', Booking::SOURCE_SOBI)
+            ->where('source', '!=', Booking::SOURCE_HOSPITABLE)
             ->where('status', Booking::STATUS_BOOKED)
             ->whereBetween('check_in', [today()->toDateString(), today()->addDay()->toDateString()])
             ->whereDoesntHave('conditionStatement')
-            ->get()
-            ->filter(fn (Booking $booking) => $booking->needsRentalApplication());
+            ->get();
 
         foreach ($bookings as $booking) {
-            $statement = $this->createFor($booking);
-            $this->email($statement);
+            $this->send($booking);
         }
 
         return $bookings->count();
+    }
+
+    /**
+     * Creates the statement (if there isn't one) and emails it when we have
+     * the guest's email. Airbnb doesn't share them, so for those staff copy
+     * the link from the booking page instead.
+     */
+    public function send(Booking $booking): ConditionStatement
+    {
+        $statement = $booking->conditionStatement ?? $this->createFor($booking);
+        $this->email($statement->fresh('booking.property'));
+
+        return $statement;
     }
 
     /**
@@ -228,6 +241,8 @@ class ConditionStatements
             'statement' => $statement,
             'booking' => $statement->booking,
             'image' => $image,
+            // Embedded rather than linked, so dompdf never has to fetch it.
+            'logo' => 'data:image/png;base64,'.base64_encode(file_get_contents(public_path('assets/images/logo/sobi_logo.png'))),
         ])->output();
     }
 

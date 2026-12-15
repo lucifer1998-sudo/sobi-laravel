@@ -48,6 +48,7 @@ class PropertyBookingSettings extends Model
         'long_other_fees',
         'payment_terms',
         'payment_methods',
+        'zelle_details',
         'cancellation_policy',
         'long_cancellation_policy',
     ];
@@ -74,6 +75,7 @@ class PropertyBookingSettings extends Model
             'long_other_fees' => 'array',
             'payment_terms' => 'array',
             'payment_methods' => 'array',
+            'zelle_details' => 'array',
             'cancellation_policy' => 'array',
             'long_cancellation_policy' => 'array',
         ];
@@ -147,8 +149,29 @@ class PropertyBookingSettings extends Model
     public const ZELLE_MIN_NIGHTS = 60;
 
     /**
+     * Where guests send Zelle payments for this listing, or null when the
+     * Zelle email or phone hasn't been filled in, which means no Zelle.
+     *
+     * @return array{recipient: string, handle: string, note: string}|null
+     */
+    public function zelleAccount(): ?array
+    {
+        $details = $this->zelle_details ?? [];
+        if (trim((string) ($details['handle'] ?? '')) === '') {
+            return null;
+        }
+
+        return [
+            'recipient' => (string) ($details['recipient'] ?? ''),
+            'handle' => (string) $details['handle'],
+            'note' => (string) ($details['note'] ?? ''),
+        ];
+    }
+
+    /**
      * How a stay of this many nights can be paid. Cards (and with them Apple
-     * Pay and Google Pay) always; ACH and Zelle where the listing allows.
+     * Pay and Google Pay) always; ACH where the listing allows, and Zelle
+     * where it allows it and has its Zelle details filled in.
      *
      * @return array{card: bool, ach: bool, zelle: bool}
      */
@@ -160,7 +183,7 @@ class PropertyBookingSettings extends Model
         return [
             'card' => true,
             'ach' => (bool) ($allowed['ach'] ?? false),
-            'zelle' => $isLong && $nights >= self::ZELLE_MIN_NIGHTS && (bool) ($allowed['zelle'] ?? false),
+            'zelle' => $isLong && $nights >= self::ZELLE_MIN_NIGHTS && (bool) ($allowed['zelle'] ?? false) && $this->zelleAccount() !== null,
         ];
     }
 

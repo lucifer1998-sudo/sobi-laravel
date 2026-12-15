@@ -23,7 +23,7 @@ class EditableEmails
     private const ZELLE = [
         '{zelle_recipient}' => 'Zelle recipient name',
         '{zelle_handle}' => 'Zelle email or phone',
-        '{zelle_note}' => 'Zelle note (Settings, Payments)',
+        '{zelle_note}' => 'Zelle note (the listing\'s Booking and payments section)',
     ];
 
     private const PAYMENT = [
@@ -86,7 +86,7 @@ class EditableEmails
             ],
             'zelle_instructions' => [
                 'name' => 'Long stay: pay by Zelle',
-                'description' => 'How to send the move-in payment by Zelle, with the business\'s Zelle details (Settings, Payments) and the booking reference for the memo.',
+                'description' => 'How to send the move-in payment by Zelle, with the listing\'s Zelle details and the booking reference for the memo.',
                 'recipient' => 'Guest',
                 'sent_when' => 'When an approved guest chooses to pay by Zelle (stays of 60 nights or more).',
                 'setting' => 'zelle_instructions_email',
@@ -103,10 +103,10 @@ class EditableEmails
                 'placeholders' => self::STAY + self::PAYMENT + self::ZELLE,
             ],
             'condition_statement' => [
-                'name' => 'Long stay: condition statement',
+                'name' => 'Condition statement',
                 'description' => 'Asks the guest to go through the apartment\'s condition statement, with a button to the form.',
                 'recipient' => 'Guest',
-                'sent_when' => 'The day before check-in of a booked stay of 30 nights or more.',
+                'sent_when' => 'The day before check-in of a booked Sobi stay of any length. For Hospitable bookings, only when staff send it from the booking page.',
                 'setting' => 'condition_statement_email',
                 'lang' => 'emails.bookings.condition_statement',
                 'placeholders' => self::STAY + ['{check_in}' => 'Check-in date'],

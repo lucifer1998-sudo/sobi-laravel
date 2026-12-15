@@ -21,15 +21,17 @@
     .flag { color: #c31d2c; font-weight: bold; }
     .photo { width: 120px; margin: 4px 4px 0 0; }
     .signature { height: 60px; }
+    .logo { width: 96px; height: 38px; margin-bottom: 14px; }
 </style>
 </head>
 <body>
+    <img class="logo" src="{{ $logo }}" alt="Sobi">
     <h1>Apartment condition statement</h1>
     <p class="muted">{{ $booking->property->name }} · Booking {{ $booking->reference }}</p>
 
     <table>
-        <tr><th>Guest</th><td>{{ $booking->guest_name }}</td><th>Stay</th><td>{{ $booking->check_in->format('j M Y') }} to {{ $booking->check_out->format('j M Y') }}</td></tr>
-        <tr><th>Inspection date</th><td>{{ $statement->inspection_date?->format('j M Y') }}</td><th>Submitted</th><td>{{ $statement->submitted_at?->format('j M Y, H:i') }}</td></tr>
+        <tr><th>Guest</th><td>{{ $booking->guest_name }}</td><th>Stay</th><td>{{ $booking->check_in->format('M j, Y') }} to {{ $booking->check_out->format('M j, Y') }}</td></tr>
+        <tr><th>Inspection date</th><td>{{ $statement->inspection_date?->format('M j, Y') }}</td><th>Submitted</th><td>{{ $statement->submitted_at?->format('M j, Y, g:i A') }}</td></tr>
     </table>
 
     @foreach ($statement->rooms as $room)
@@ -66,11 +68,11 @@
         <tr>
             <td style="width: 50%">
                 @if ($src = $image($statement->guest_signature_path))<img class="signature" src="{{ $src }}"><br>@endif
-                {{ $booking->guest_name }}, guest · {{ $statement->submitted_at?->format('j M Y') }}
+                {{ $booking->guest_name }}, guest · {{ $statement->submitted_at?->format('M j, Y') }}
             </td>
             <td>
                 @if ($src = $image($statement->staff_signature_path))<img class="signature" src="{{ $src }}"><br>@endif
-                {{ $statement->signer?->name }}, for Sobi · {{ $statement->signed_at?->format('j M Y') }}
+                {{ $statement->signer?->name }}, for Sobi · {{ $statement->signed_at?->format('M j, Y') }}
             </td>
         </tr>
     </table>

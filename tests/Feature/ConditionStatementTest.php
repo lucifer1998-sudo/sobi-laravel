@@ -84,21 +84,49 @@ class ConditionStatementTest extends TestCase
         $this->assertContains('custom_coffee', array_column($statement->rooms[1]['items'], 'id'));
     }
 
-    public function test_it_is_emailed_the_day_before_check_in_once_and_only_for_long_stays(): void
+    public function test_every_sobi_stay_gets_it_the_day_before_check_in_once(): void
     {
         $long = $this->longStay();
         $short = $this->longStay(['check_out' => '2026-12-05', 'stay_type' => 'short', 'guest_email' => 'ben@example.com']);
+        $manual = $this->longStay(['source' => Booking::SOURCE_MANUAL, 'check_out' => '2026-12-04', 'guest_email' => 'eve@example.com']);
         $later = $this->longStay(['check_in' => '2026-12-10', 'guest_email' => 'cy@example.com']);
+        $notBooked = $this->longStay(['status' => Booking::STATUS_PENDING_REVIEW, 'guest_email' => 'di@example.com']);
+        // Hospitable bookings are only sent by staff, even when the guest's email is known.
+        $vrbo = $this->longStay(['source' => Booking::SOURCE_HOSPITABLE, 'platform' => 'homeaway', 'check_out' => '2026-12-03', 'guest_email' => 'fay@example.com']);
 
         $this->artisan('bookings:condition-statements')->assertSuccessful();
         $this->artisan('bookings:condition-statements')->assertSuccessful();
 
-        Mail::assertQueued(ConditionStatementRequest::class, 1);
+        Mail::assertQueued(ConditionStatementRequest::class, 3);
         Mail::assertQueued(ConditionStatementRequest::class, fn ($mail) => $mail->hasTo('ana@example.com')
             && str_starts_with($mail->formUrl, 'https://sobirentals.com/condition-statement/'));
-        $this->assertNull($short->conditionStatement);
-        $this->assertNull($later->conditionStatement);
-        $this->assertNotNull($long->conditionStatement->emailed_at);
+        foreach ([$long, $short, $manual] as $booking) {
+            $this->assertNotNull($booking->fresh()->conditionStatement->emailed_at);
+        }
+        foreach ([$later, $notBooked, $vrbo] as $booking) {
+            $this->assertNull($booking->fresh()->conditionStatement);
+        }
+    }
+
+    public function test_staff_send_it_for_a_hospitable_booking(): void
+    {
+        $vrbo = $this->longStay(['source' => Booking::SOURCE_HOSPITABLE, 'check_in' => '2026-12-20', 'check_out' => '2026-12-23', 'guest_email' => 'fay@example.com']);
+
+        $this->actingAs($this->staff)->postJson("/api/a/bookings/{$vrbo->id}/condition-statement")
+            ->assertOk()
+            ->assertJsonPath('condition_statement.emailed_at', fn ($value) => $value !== null);
+        Mail::assertQueued(ConditionStatementRequest::class, fn ($mail) => $mail->hasTo('fay@example.com'));
+    }
+
+    public function test_staff_can_make_one_for_a_guest_with_no_email_and_copy_its_link(): void
+    {
+        $booking = $this->longStay(['source' => Booking::SOURCE_HOSPITABLE, 'check_in' => '2026-12-20', 'check_out' => '2026-12-23', 'guest_email' => null]);
+
+        $this->actingAs($this->staff)->postJson("/api/a/bookings/{$booking->id}/condition-statement")
+            ->assertOk()
+            ->assertJsonPath('condition_statement.emailed_at', null)
+            ->assertJsonPath('condition_statement.form_url', fn ($url) => str_contains($url, '/condition-statement/'));
+        Mail::assertNothingQueued();
     }
 
     /**

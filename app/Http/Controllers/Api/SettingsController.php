@@ -37,32 +37,6 @@ class SettingsController extends Controller
     }
 
     /**
-     * The business's Zelle details, shown to guests who choose to pay a long
-     * stay by Zelle. One set for every listing.
-     */
-    public function payments(): JsonResponse
-    {
-        return response()->json(Setting::get('zelle') ?? ['recipient' => '', 'handle' => '', 'note' => '']);
-    }
-
-    public function updatePayments(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'recipient' => 'nullable|string|max:120',
-            'handle' => 'nullable|string|max:120',
-            'note' => 'nullable|string|max:500',
-        ]);
-
-        Setting::put('zelle', [
-            'recipient' => trim((string) ($validated['recipient'] ?? '')),
-            'handle' => trim((string) ($validated['handle'] ?? '')),
-            'note' => trim((string) ($validated['note'] ?? '')),
-        ]);
-
-        return $this->payments();
-    }
-
-    /**
      * Every editable email, with which languages have their own wording.
      */
     public function emails(): JsonResponse
