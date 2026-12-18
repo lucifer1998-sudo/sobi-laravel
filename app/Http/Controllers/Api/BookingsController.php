@@ -171,9 +171,12 @@ class BookingsController extends Controller
             });
         }
         $properties = $properties->get(['id', 'name', 'listed', 'hospitable_status', 'parent_id', 'currency', 'picture_url', 'checkin_time', 'checkout_time', 'calendar_restricted']);
+        $properties->load('coverImage');
         $properties = $this->childrenUnderParents($properties);
         $writer = app(HospitableWriter::class);
         foreach ($properties as $property) {
+            $property->setAttribute('picture_url', $property->coverPhotoUrl());
+            $property->unsetRelation('coverImage');
             $property->setAttribute('linked_ids', $property->linkedPropertyIds());
             $property->setAttribute('can_edit_rates', $writer->canWriteCalendar($property));
         }
@@ -602,7 +605,7 @@ class BookingsController extends Controller
             'property' => $booking->property ? [
                 'id' => $booking->property->id,
                 'name' => $booking->property->name,
-                'picture_url' => $booking->property->picture_url,
+                'picture_url' => $booking->property->coverPhotoUrl(),
                 'checkin_time' => $booking->property->checkin_time,
                 'checkout_time' => $booking->property->checkout_time,
             ] : null,

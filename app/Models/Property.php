@@ -199,6 +199,21 @@ class Property extends Model
         return $this->hasMany(PropertyImage::class, 'property_id');
     }
 
+    public function coverImage(): HasOne
+    {
+        return $this->hasOne(PropertyImage::class, 'property_id')->orderByDesc('is_primary')->orderBy('order');
+    }
+
+    /**
+     * The listing's cover photo, from its own photos. picture_url is an Airbnb
+     * link copied once at import, and it stops working when the photo changes
+     * on Airbnb, so it is only the fallback for a listing with no photos.
+     */
+    public function coverPhotoUrl(): ?string
+    {
+        return $this->coverImage?->url ?? $this->picture_url;
+    }
+
     /**
      * Get the reviews for the property.
      */
