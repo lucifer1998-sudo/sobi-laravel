@@ -95,6 +95,7 @@ class BookingSettingsController extends Controller
         ], [
             'zelle_details.handle.required_if_accepted' => 'Add the Zelle email or phone number guests send the money to, or turn Zelle off.',
         ], [
+            'markup_percent' => 'Sobi fee',
             'other_fees.*.name.en' => 'fee name',
             'other_fees.*.amount' => 'fee amount',
             'long_other_fees.*.name.en' => 'fee name',
