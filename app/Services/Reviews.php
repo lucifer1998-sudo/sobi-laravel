@@ -7,6 +7,7 @@ use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\PropertyReview;
 use App\Models\User;
+use App\Support\StaffEmails;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -128,13 +129,13 @@ class Reviews
 
     private function tellStaff(Booking $booking, PropertyReview $review): void
     {
-        $adminEmail = config('mail.admin_address');
-        if (! $adminEmail) {
+        $staffEmails = StaffEmails::all();
+        if ($staffEmails === []) {
             return;
         }
 
         try {
-            Mail::to($adminEmail)->queue(new StaffBookingAlert($booking->loadMissing('property'), StaffBookingAlert::REVIEW_POSTED, review: $review));
+            Mail::to($staffEmails)->queue(new StaffBookingAlert($booking->loadMissing('property'), StaffBookingAlert::REVIEW_POSTED, review: $review));
         } catch (\Throwable $e) {
             Log::error('Could not email staff about a review', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
         }

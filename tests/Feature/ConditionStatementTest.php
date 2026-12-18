@@ -207,7 +207,7 @@ class ConditionStatementTest extends TestCase
         $statement->refresh();
         Storage::disk('local')->assertExists($statement->pdf_path);
         Mail::assertQueued(ConditionStatementSigned::class, fn ($mail) => $mail->hasTo('ana@example.com') && ! $mail->forStaff);
-        Mail::assertQueued(ConditionStatementSigned::class, fn ($mail) => $mail->hasTo('staff@sobi.test') && $mail->forStaff);
+        Mail::assertQueued(ConditionStatementSigned::class, fn ($mail) => $mail->hasTo($this->staff->email) && $mail->forStaff);
         $this->actingAs($this->staff)->get("/api/a/condition-statements/{$statement->id}/pdf")->assertOk();
         $this->actingAs($this->staff)->postJson("/api/a/condition-statements/{$statement->id}/countersign", ['signature' => self::SIGNATURE])->assertStatus(422);
     }

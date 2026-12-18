@@ -188,7 +188,7 @@ class BookingLifecycleTest extends TestCase
         $this->assertCount(2, $documents);
         Storage::disk('local')->assertExists($documents[0]->path);
         $this->assertNotNull($booking->fresh()->verification_submitted_at);
-        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::VERIFICATION_SUBMITTED && $mail->hasTo('team@sobi.test'));
+        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->kind === StaffBookingAlert::VERIFICATION_SUBMITTED && $mail->hasTo($this->staff->email));
         Mail::assertQueuedCount(1);
 
         $this->post($url, ['documents' => [UploadedFile::fake()->create('notes.exe', 10)]], ['Accept' => 'application/json'])

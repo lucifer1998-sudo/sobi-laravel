@@ -7,6 +7,7 @@ use App\Mail\NewRentalApplication;
 use App\Models\Booking;
 use App\Models\RentalApplication;
 use App\Models\RentalApplicationDocument;
+use App\Support\StaffEmails;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -454,10 +455,10 @@ class RentalApplicationsController extends Controller
      */
     protected function notifyAdmin(RentalApplication $application): void
     {
-        $adminEmail = config('mail.admin_address');
+        $staffEmails = StaffEmails::all();
 
-        if (! $adminEmail) {
-            Log::warning('ADMIN_EMAIL is not set, skipping the new application notification.', [
+        if ($staffEmails === []) {
+            Log::warning('No owner or staff account to tell about a new application.', [
                 'application_id' => $application->application_id,
             ]);
 
@@ -465,7 +466,7 @@ class RentalApplicationsController extends Controller
         }
 
         try {
-            Mail::to($adminEmail)->send(new NewRentalApplication($application));
+            Mail::to($staffEmails)->send(new NewRentalApplication($application));
         } catch (Throwable $exception) {
             Log::error('Could not send the new application notification.', [
                 'application_id' => $application->application_id,

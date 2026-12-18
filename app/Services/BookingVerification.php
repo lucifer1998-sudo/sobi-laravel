@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Mail\Bookings\StaffBookingAlert;
 use App\Mail\Bookings\VerificationRequest;
 use App\Models\Booking;
+use App\Support\StaffEmails;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -75,10 +76,10 @@ class BookingVerification
         $firstUpload = $booking->verification_submitted_at === null;
         $booking->update(['verification_submitted_at' => now()]);
 
-        $adminEmail = config('mail.admin_address');
-        if ($firstUpload && $adminEmail) {
+        $staffEmails = StaffEmails::all();
+        if ($firstUpload && $staffEmails !== []) {
             try {
-                Mail::to($adminEmail)->queue(new StaffBookingAlert($booking->loadMissing('property'), StaffBookingAlert::VERIFICATION_SUBMITTED));
+                Mail::to($staffEmails)->queue(new StaffBookingAlert($booking->loadMissing('property'), StaffBookingAlert::VERIFICATION_SUBMITTED));
             } catch (\Throwable $e) {
                 Log::error('Could not tell staff about an ID upload', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
             }

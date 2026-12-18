@@ -9,6 +9,7 @@ use App\Models\Booking;
 use App\Models\ConditionStatement;
 use App\Models\ConditionStatementTemplate;
 use App\Models\User;
+use App\Support\StaffEmails;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
@@ -222,8 +223,8 @@ class ConditionStatements
                 ->locale($booking->guest_locale ?: 'en')
                 ->queue(new ConditionStatementSigned($booking->loadMissing('property'), $pdfPath));
         }
-        if ($adminEmail = config('mail.admin_address')) {
-            Mail::to($adminEmail)->queue(new ConditionStatementSigned($booking, $pdfPath, forStaff: true));
+        if ($staffEmails = StaffEmails::all()) {
+            Mail::to($staffEmails)->queue(new ConditionStatementSigned($booking, $pdfPath, forStaff: true));
         }
     }
 
@@ -313,13 +314,13 @@ class ConditionStatements
 
     private function tellStaff(Booking $booking, string $kind): void
     {
-        $adminEmail = config('mail.admin_address');
-        if (! $adminEmail) {
+        $staffEmails = StaffEmails::all();
+        if ($staffEmails === []) {
             return;
         }
 
         try {
-            Mail::to($adminEmail)->queue(new StaffBookingAlert($booking->loadMissing('property'), $kind));
+            Mail::to($staffEmails)->queue(new StaffBookingAlert($booking->loadMissing('property'), $kind));
         } catch (\Throwable $e) {
             Log::error('Could not email staff about a booking', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
         }

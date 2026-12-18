@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Support\StaffEmails;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -85,15 +86,15 @@ class CheckHospitableToken extends Command
         $this->error($message);
         Log::warning($message);
 
-        $adminEmail = config('mail.admin_address');
+        $staffEmails = StaffEmails::all();
 
-        if (! $adminEmail) {
+        if ($staffEmails === []) {
             return;
         }
 
         try {
-            Mail::raw($message, function ($mail) use ($adminEmail) {
-                $mail->to($adminEmail)->subject('Sobi: Hospitable access token needs attention');
+            Mail::raw($message, function ($mail) use ($staffEmails) {
+                $mail->to($staffEmails)->subject('Sobi: Hospitable access token needs attention');
             });
         } catch (\Throwable $e) {
             Log::error('Could not send the Hospitable token warning', ['error' => $e->getMessage()]);

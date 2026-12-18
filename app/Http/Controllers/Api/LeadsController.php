@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\LeadReceived;
 use App\Mail\NewLead;
 use App\Models\Lead;
+use App\Support\StaffEmails;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -141,16 +142,16 @@ class LeadsController extends Controller
      */
     protected function notifyAdmin(Lead $lead): void
     {
-        $adminEmail = config('mail.admin_address');
+        $staffEmails = StaffEmails::all();
 
-        if (! $adminEmail) {
-            Log::warning('ADMIN_EMAIL is not set, skipping the new lead notification.', ['lead_id' => $lead->id]);
+        if ($staffEmails === []) {
+            Log::warning('No owner or staff account to tell about a new lead.', ['lead_id' => $lead->id]);
 
             return;
         }
 
         try {
-            Mail::to($adminEmail)->send(new NewLead($lead));
+            Mail::to($staffEmails)->send(new NewLead($lead));
         } catch (Throwable $exception) {
             Log::error('Could not send the new lead notification.', [
                 'lead_id' => $lead->id,

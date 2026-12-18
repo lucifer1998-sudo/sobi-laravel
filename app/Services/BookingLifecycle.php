@@ -10,6 +10,7 @@ use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\Setting;
+use App\Support\StaffEmails;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 
@@ -318,13 +319,13 @@ class BookingLifecycle
 
     private function tellStaff(Booking $booking, string $kind, ?Payment $payment = null): void
     {
-        $adminEmail = config('mail.admin_address');
-        if (! $adminEmail) {
+        $staffEmails = StaffEmails::all();
+        if ($staffEmails === []) {
             return;
         }
 
         try {
-            Mail::to($adminEmail)->queue(new StaffBookingAlert($booking->loadMissing('property'), $kind, $payment));
+            Mail::to($staffEmails)->queue(new StaffBookingAlert($booking->loadMissing('property'), $kind, $payment));
         } catch (\Throwable $e) {
             Log::error('Could not email staff about a booking', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
         }

@@ -144,7 +144,7 @@ class ReviewsTest extends TestCase
 
         $this->actingAs($this->guest)->postJson("/api/me/bookings/{$stay->reference}/review", $this->review(['comment' => 'All good']))->assertCreated();
 
-        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->hasTo('staff@sobi.test')
+        Mail::assertQueued(StaffBookingAlert::class, fn ($mail) => $mail->hasTo($this->staff->email)
             && $mail->kind === StaffBookingAlert::REVIEW_POSTED
             && $mail->review->private_feedback === 'The shower drain is slow.');
     }
