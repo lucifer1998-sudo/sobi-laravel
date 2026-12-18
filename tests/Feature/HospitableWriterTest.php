@@ -73,6 +73,18 @@ class HospitableWriterTest extends TestCase
         });
     }
 
+    public function test_a_star_allowlist_opens_every_property_but_writes_off_still_wins(): void
+    {
+        $writer = app(HospitableWriter::class);
+
+        config(['services.hospitable.writes_enabled' => true, 'services.hospitable.write_property_ids' => ['*']]);
+        $this->assertTrue($writer->allowedFor(self::PROPERTY));
+        $this->assertTrue($writer->allowedFor('any-other-listing'));
+
+        config(['services.hospitable.writes_enabled' => false]);
+        $this->assertFalse($writer->allowedFor(self::PROPERTY));
+    }
+
     public function test_rates_send_only_the_values_that_changed(): void
     {
         $this->fakeHospitable();

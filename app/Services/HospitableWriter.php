@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\Log;
 /**
  * The only way Sobi writes to Hospitable. Every write is refused unless
  * HOSPITABLE_WRITES_ENABLED is on and the property is listed in
- * HOSPITABLE_WRITE_PROPERTY_IDS. When refused, the request is logged instead,
+ * HOSPITABLE_WRITE_PROPERTY_IDS (or that is "*"). When refused, the request is logged instead,
  * so a dry run shows exactly what would have been sent.
  *
  * The client's account is live: never add a property to the allowlist without
@@ -28,7 +28,10 @@ class HospitableWriter
             return false;
         }
 
-        return in_array($propertyId, config('services.hospitable.write_property_ids', []), true);
+        $allowed = config('services.hospitable.write_property_ids', []);
+
+        // "*" opens every listing, for production. Local setups name their test listings.
+        return $allowed === ['*'] || in_array($propertyId, $allowed, true);
     }
 
     /**
