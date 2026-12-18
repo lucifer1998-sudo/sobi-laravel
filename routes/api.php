@@ -183,6 +183,7 @@ Route::middleware('auth:sanctum')->group(function () {
         // Must stay above {id}, otherwise these are read as booking ids.
         Route::get('calendar', [\App\Http\Controllers\Api\BookingsController::class, 'calendar']);
         Route::get('listings', [\App\Http\Controllers\Api\BookingsController::class, 'listings']);
+        Route::post('calendar/sync/{propertyId}', [\App\Http\Controllers\Api\BookingsController::class, 'syncCalendar'])->middleware('throttle:60,1');
         Route::get('{id}', [\App\Http\Controllers\Api\BookingsController::class, 'show'])->whereNumber('id');
         Route::post('{id}/{action}', [\App\Http\Controllers\Api\BookingsController::class, 'action'])
             ->whereNumber('id')

@@ -17,6 +17,7 @@ use App\Services\BookingVerification;
 use App\Services\CancellationRefund;
 use App\Services\CandidatePayment;
 use App\Services\ConditionStatements;
+use App\Services\HospitableCalendar;
 use App\Services\HospitableWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -108,6 +109,25 @@ class BookingsController extends Controller
         $bookings->getCollection()->transform(fn (Booking $booking) => $this->row($booking));
 
         return response()->json($bookings);
+    }
+
+    /**
+     * Pulls one listing's prices, minimum stays and availability from
+     * Hospitable now, the same as the half-hourly sync. The calendar page
+     * calls it once per listing, so each request stays short.
+     */
+    public function syncCalendar(string $propertyId, HospitableCalendar $calendar): JsonResponse
+    {
+        $this->authorizeStaff();
+
+        $property = Property::findOrFail($propertyId);
+        $saved = $calendar->sync($property, now()->startOfDay(), now()->startOfDay()->addDays(365));
+
+        if ($saved === null) {
+            return response()->json(['message' => "Hospitable did not answer for {$property->name}. Try again in a minute."], 502);
+        }
+
+        return response()->json(['days' => $saved]);
     }
 
     /**
