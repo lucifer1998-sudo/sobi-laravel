@@ -8,6 +8,7 @@ use App\Models\Property;
 use App\Models\PropertyBookingSettings;
 use App\Models\PropertyImage;
 use App\Models\PropertyTranslation;
+use App\Models\User;
 use App\Services\Availability;
 use App\Services\HospitablePropertyImport;
 use App\Services\Quote;
@@ -648,11 +649,31 @@ class PropertiesController extends Controller
             'updated_at' => $property->updated_at?->toISOString(),
             'min_rent_age' => $property->min_rent_age,
             'host_user_id' => $property->host_user_id,
-            'host' => $property->host,
+            'host' => $this->publicHost($property),
             // The raw translations, so the listing editor can load what is
             // already there rather than the merged values it would save back.
             'translations' => $property->translations->keyBy('locale')->map->content,
         ], $property, $locale);
+    }
+
+    /**
+     * The "Hosted by" person: the listing's host, or the owner's account when
+     * it has none. Only what the listing page shows, never the whole account.
+     */
+    private function publicHost(Property $property): ?array
+    {
+        $host = $property->host
+            ?? once(fn () => User::where('email', config('booking.default_host_email'))->first());
+
+        if (! $host) {
+            return null;
+        }
+
+        return [
+            'name' => $host->name,
+            'avatar_url' => $host->avatar_url,
+            'created_at' => $host->created_at?->toISOString(),
+        ];
     }
 
     /**

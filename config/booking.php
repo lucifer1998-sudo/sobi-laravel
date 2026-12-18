@@ -24,6 +24,10 @@ return [
         'no_refund' => [],
     ],
 
+    // Shown as "Hosted by" on listings that have no host of their own: the
+    // owner's Sobi account.
+    'default_host_email' => env('DEFAULT_HOST_EMAIL', 'cam@blue-re.com'),
+
     // Until staff choose one for a listing.
     'default_cancellation' => ['short' => 'moderate', 'long' => 'firm'],
 
