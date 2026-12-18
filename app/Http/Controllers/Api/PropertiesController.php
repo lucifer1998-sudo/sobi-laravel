@@ -9,6 +9,7 @@ use App\Models\PropertyBookingSettings;
 use App\Models\PropertyImage;
 use App\Models\PropertyTranslation;
 use App\Services\Availability;
+use App\Services\HospitablePropertyImport;
 use App\Services\Quote;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -1238,6 +1239,35 @@ class PropertiesController extends Controller
         }
 
         return response()->json($proprtyImages);
+    }
+
+    /**
+     * Replaces the listing's Hospitable photos with the ones Hospitable has
+     * now. Photos uploaded in Sobi are kept.
+     */
+    public function refreshPhotos(string $id, HospitablePropertyImport $import): JsonResponse
+    {
+        $property = Property::findOrFail($id);
+
+        try {
+            $count = $import->refreshImages($property);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 502);
+        }
+
+        if ($count === 0) {
+            return response()->json(['message' => "Hospitable has no photos it can share for this listing, so nothing was changed. If you can see photos in Hospitable, ask their support why their API doesn't return them."], 422);
+        }
+
+        $images = $property->images()->orderBy('order')->get()->map(fn ($image) => [
+            'id' => $image->id,
+            'url' => $image->url,
+            'caption' => $image->caption,
+            'order' => $image->order,
+            'is_primary' => $image->is_primary,
+        ]);
+
+        return response()->json(['from_hospitable' => $count, 'images' => $images]);
     }
 
     public function deletePhoto(Request $request, $id)

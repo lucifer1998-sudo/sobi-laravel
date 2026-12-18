@@ -233,72 +233,105 @@ class HospitablePropertyImport
     protected function syncImages(string $propertyId): void
     {
         try {
-            // Fetch images from API with pagination support
-            $allImages = [];
-            $page = 1;
-            $perPage = 100;
+            $images = $this->fetchImages($propertyId) ?? [];
 
-            do {
-                $response = $this->getPropertyImages($propertyId, [
-                    'page' => $page,
-                    'per_page' => $perPage,
-                ]);
-
-                if (! $response) {
-                    break;
-                }
-
-                // Extract images from response (handle different response structures)
-                $images = $response['data'] ?? $response['images'] ?? $response;
-
-                if (! is_array($images) || empty($images)) {
-                    break;
-                }
-
-                $allImages = array_merge($allImages, $images);
-
-                // Check if there are more pages
-                $meta = $response['meta'] ?? [];
-                $currentPage = $meta['current_page'] ?? $page;
-                $lastPage = $meta['last_page'] ?? null;
-
-                if ($lastPage && $currentPage < $lastPage) {
-                    $page++;
-                } else {
-                    break;
-                }
-            } while (true);
-
-            // Delete existing images
             PropertyImage::where('property_id', $propertyId)->delete();
 
-            // Insert new images
-            foreach ($allImages as $index => $imageData) {
-                $imageUrl = null;
-                $caption = null;
-
-                // Handle different response structures
-                if (is_string($imageData)) {
-                    $imageUrl = $imageData;
-                } elseif (is_array($imageData)) {
-                    $imageUrl = $imageData['url'] ?? $imageData['picture'] ?? $imageData['image_url'] ?? $imageData['src'] ?? null;
-                    $caption = $imageData['caption'] ?? $imageData['description'] ?? $imageData['title'] ?? null;
-                }
-
-                if (! empty($imageUrl)) {
-                    PropertyImage::create([
-                        'property_id' => $propertyId,
-                        'url' => $imageUrl,
-                        'caption' => $caption,
-                        'order' => $index,
-                        'is_primary' => $index === 0, // First image is primary
-                    ]);
-                }
+            foreach ($images as $index => $image) {
+                PropertyImage::create([
+                    'property_id' => $propertyId,
+                    'url' => $image['url'],
+                    'caption' => $image['caption'],
+                    'order' => $index,
+                    'is_primary' => $index === 0,
+                ]);
             }
         } catch (\Exception $e) {
             // Log error but don't fail the entire sync
             Log::warning("Failed to sync images for property {$propertyId}: ".$e->getMessage());
         }
+    }
+
+    /**
+     * Replaces a listing's Hospitable photos with the ones Hospitable has now,
+     * for an admin who asks. Photos uploaded in Sobi are kept, after
+     * Hospitable's, and stay the cover photo if one of them was. Nothing changes
+     * when Hospitable returns no photos, so a gap on their side can't empty a
+     * listing. Returns how many photos came from Hospitable.
+     */
+    public function refreshImages(Property $property): int
+    {
+        $images = $this->fetchImages($property->id);
+
+        if ($images === null) {
+            throw new \RuntimeException('Hospitable did not answer. Try again in a minute.');
+        }
+        if ($images === []) {
+            return 0;
+        }
+
+        DB::transaction(function () use ($property, $images) {
+            PropertyImage::where('property_id', $property->id)
+                ->where('url', 'like', '%'.self::HOSPITABLE_IMAGE_HOST.'%')
+                ->delete();
+
+            $uploaded = PropertyImage::where('property_id', $property->id)->orderBy('order')->get();
+            $uploadedCover = $uploaded->firstWhere('is_primary', true);
+
+            foreach ($images as $index => $image) {
+                PropertyImage::create([
+                    'property_id' => $property->id,
+                    'url' => $image['url'],
+                    'caption' => $image['caption'],
+                    'order' => $index,
+                    'is_primary' => $index === 0 && ! $uploadedCover,
+                ]);
+            }
+
+            foreach ($uploaded as $position => $photo) {
+                $photo->update(['order' => count($images) + $position]);
+            }
+        });
+
+        return count($images);
+    }
+
+    // Where Hospitable keeps its photos. Photos uploaded in Sobi are stored locally.
+    private const HOSPITABLE_IMAGE_HOST = 'assets.hospitable.com';
+
+    /**
+     * Every photo Hospitable has for a property, in its order, as url and
+     * caption. Null when Hospitable didn't answer.
+     *
+     * @return array<int, array{url: string, caption: ?string}>|null
+     */
+    protected function fetchImages(string $propertyId): ?array
+    {
+        $images = [];
+        $page = 1;
+
+        do {
+            $response = $this->getPropertyImages($propertyId, ['page' => $page, 'per_page' => 100]);
+            if ($response === null) {
+                return null;
+            }
+
+            foreach ($response['data'] ?? [] as $image) {
+                if (is_string($image)) {
+                    $images[] = ['url' => $image, 'caption' => null];
+                } elseif (is_array($image)) {
+                    $url = $image['url'] ?? $image['picture'] ?? $image['image_url'] ?? $image['src'] ?? null;
+                    if ($url) {
+                        $images[] = ['url' => $url, 'caption' => $image['caption'] ?? $image['description'] ?? $image['title'] ?? null];
+                    }
+                }
+            }
+
+            $lastPage = $response['meta']['last_page'] ?? $page;
+            $page++;
+        } while (! empty($response['data']) && $page <= $lastPage);
+
+        return $images;
     }
 
     /**

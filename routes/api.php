@@ -117,6 +117,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('{id}/translations/{locale}', [PropertiesController::class, 'updateTranslation']);
         Route::post('{id}/photos/update', [PropertiesController::class, 'updatePhotos']);
         Route::post('{id}/photos/upload', [PropertiesController::class, 'uploadPhotos']);
+        Route::post('{id}/photos/refresh', [PropertiesController::class, 'refreshPhotos'])->middleware('throttle:10,1');
         Route::post('{id}/photo/delete', [PropertiesController::class, 'deletePhoto']);
     });
 
