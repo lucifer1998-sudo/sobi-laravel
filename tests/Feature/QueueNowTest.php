@@ -70,10 +70,15 @@ class QueueNowTest extends TestCase
         $this->assertSame(0, DB::table('failed_jobs')->count());
     }
 
-    public function test_a_stuck_worker_lock_clears_within_minutes(): void
+    public function test_no_stuck_lock_can_hold_a_scheduled_task_back_for_long(): void
     {
-        $worker = collect(app(Schedule::class)->events())->first(fn ($event) => str_contains((string) $event->command, 'queue:work'));
+        foreach (app(Schedule::class)->events() as $event) {
+            if (! $event->withoutOverlapping) {
+                continue;
+            }
 
-        $this->assertSame(5, $worker->expiresAt);
+            $limit = str_contains((string) $event->command, 'queue:work') ? 5 : 60;
+            $this->assertSame($limit, $event->expiresAt, $event->command);
+        }
     }
 }
