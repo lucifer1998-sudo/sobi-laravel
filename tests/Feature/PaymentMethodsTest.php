@@ -213,7 +213,7 @@ class PaymentMethodsTest extends TestCase
     {
         PropertyBookingSettings::where('property_id', $this->property->id)->update(['payment_methods' => json_encode(['short' => ['ach' => false]])]);
 
-        $this->checkout('2026-10-10', '2026-10-13', 'pm_bank_1')->assertJsonValidationErrors('payment_method_id');
+        $this->checkout('2026-10-10', '2026-10-13', 'pm_bank_1')->assertJsonPath('errors.payment_code.0', 'card_only');
     }
 
     /** An approved 63-night candidate, ready to pay the move-in payment. */

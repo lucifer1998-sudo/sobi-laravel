@@ -15,11 +15,11 @@ use Stripe\StripeClient;
 class StripePromotions
 {
     /**
-     * The active promotion code with this exact customer-facing code, with its
-     * coupon, or null when there is none.
+     * The promotion code with this customer-facing code, with its coupon, or
+     * null when there is none. One that no longer works is returned too, so
+     * the guest hears that it expired rather than that it doesn't exist.
      *
-     *
-     * @return array{id: string, code: string, coupon: array, expires_at: ?int, max_redemptions: ?int, times_redeemed: int, restrictions: array}|null
+     * @return array{id: string, code: string, active: bool, customer: ?string, coupon: array, expires_at: ?int, max_redemptions: ?int, times_redeemed: int, restrictions: array}|null
      *
      * @throws RuntimeException when Stripe can't be reached, so the guest is
      *                          told to try again rather than that the code is wrong.
@@ -42,8 +42,7 @@ class StripePromotions
         try {
             $result = (new StripeClient($secret))->promotionCodes->all([
                 'code' => $code,
-                'active' => true,
-                'limit' => 1,
+                'limit' => 20,
                 'expand' => ['data.promotion.coupon'],
             ]);
         } catch (\Throwable $e) {
@@ -52,7 +51,14 @@ class StripePromotions
             throw new RuntimeException('Stripe could not be reached.', 0, $e);
         }
 
+        // A code can be reused once the old one is switched off, so a working one wins.
         $promotion = $result->data[0] ?? null;
+        foreach ($result->data as $candidate) {
+            if ($candidate->active) {
+                $promotion = $candidate;
+                break;
+            }
+        }
 
         if (! $promotion) {
             return null;
@@ -66,6 +72,9 @@ class StripePromotions
         return [
             'id' => $promotion['id'],
             'code' => $promotion['code'],
+            'active' => (bool) $promotion['active'],
+            // Set when the code was made for one Stripe customer.
+            'customer' => $promotion['customer'] ?? null,
             'coupon' => is_array($coupon) ? $coupon : [],
             'expires_at' => $promotion['expires_at'] ?? null,
             'max_redemptions' => $promotion['max_redemptions'] ?? null,

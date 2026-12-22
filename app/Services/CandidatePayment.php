@@ -12,6 +12,7 @@ use App\Models\Payment;
 use App\Models\Property;
 use App\Models\Setting;
 use App\Support\StaffEmails;
+use App\Support\StripeErrors;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -91,11 +92,11 @@ class CandidatePayment
         $this->ensurePayable($booking);
 
         if (! $this->stripe->ownsCard($booking->user, $paymentMethodId)) {
-            throw ValidationException::withMessages(['payment_method_id' => ['That card could not be used. Please add it again.']]);
+            throw StripeErrors::exception('card_unusable');
         }
         $methodType = $this->stripe->paymentMethodType($paymentMethodId);
         if ($methodType === 'us_bank_account' && ! $this->options($booking)['ach']) {
-            throw ValidationException::withMessages(['payment_method_id' => ['Please pay with a card.']]);
+            throw StripeErrors::exception('card_only');
         }
 
         $this->calendar->sync($booking->property, $booking->check_in->copy()->max(today()), $booking->check_out->copy()->addDay());
@@ -105,7 +106,7 @@ class CandidatePayment
 
             if (! $this->datesStillFree($booking)) {
                 $this->closeAsTaken($booking);
-                throw ValidationException::withMessages(['booking' => ['Those dates are no longer available.']])->status(409);
+                throw ValidationException::withMessages(['booking' => [__('messages.move_in.dates_taken')]])->status(409);
             }
 
             $booking->update([
@@ -127,7 +128,7 @@ class CandidatePayment
             Log::error('Could not create the move-in invoice', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
             $booking->update(['payment_hold_until' => null]);
 
-            throw ValidationException::withMessages(['payment' => ['We could not set up the payment. Nothing was charged. Please try again.']])->status(502);
+            throw StripeErrors::exception(StripeErrors::paymentCode($e, 'setup_failed'));
         }
 
         $payment->update(['stripe_invoice_id' => $invoice['invoice_id'], 'status' => Payment::STATUS_PENDING, 'failure_message' => null]);
@@ -143,7 +144,7 @@ class CandidatePayment
                 $booking->update(['payment_hold_until' => null]);
                 $payment->update(['status' => Payment::STATUS_FAILED, 'failure_message' => $e->getMessage()]);
 
-                throw ValidationException::withMessages(['payment' => ['Your bank account could not be charged. Nothing was taken. Please try another way to pay.']])->status(402);
+                throw StripeErrors::exception(StripeErrors::paymentCode($e, 'bank_failed'), 402);
             }
             $this->booked($booking->fresh(), $payment->fresh(), null, $status === 'paid' ? Payment::STATUS_PAID : Payment::STATUS_PROCESSING);
 

@@ -101,7 +101,7 @@ class CheckoutTest extends TestCase
             public function saveCard(User $user, string $paymentMethodId): array
             {
                 if ($paymentMethodId === 'pm_card_declined') {
-                    throw \Stripe\Exception\CardException::factory('Your card was declined.', 402);
+                    throw \Stripe\Exception\CardException::factory('Your card has insufficient funds.', 402, null, null, null, 'card_declined', 'insufficient_funds');
                 }
 
                 $status = $paymentMethodId === 'pm_card_3ds' ? 'requires_action' : 'succeeded';
@@ -144,7 +144,7 @@ class CheckoutTest extends TestCase
 
         $this->actingAs($this->guest)->postJson('/api/me/payment-methods', ['payment_method_id' => 'pm_card_declined'])
             ->assertStatus(422)
-            ->assertJsonPath('errors.payment_method_id.0', 'Your card was declined.');
+            ->assertJsonPath('errors.payment_code.0', 'card_declined');
     }
 
     public function test_only_signed_in_guests_can_book(): void
@@ -276,7 +276,7 @@ class CheckoutTest extends TestCase
 
     public function test_a_card_that_is_not_the_guests_is_refused(): void
     {
-        $this->checkout(['payment_method_id' => 'pm_someone_else'])->assertStatus(422)->assertJsonValidationErrors('payment_method_id');
+        $this->checkout(['payment_method_id' => 'pm_someone_else'])->assertStatus(422)->assertJsonPath('errors.payment_code.0', 'card_unusable');
     }
 
     public function test_the_verification_terms_must_be_accepted(): void

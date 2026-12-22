@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\Property;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\StripeErrors;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -65,7 +66,7 @@ class BookingCheckout
         $methodType = null;
         if (! $isApplication) {
             if (empty($data['payment_method_id']) || ! $this->stripe->ownsCard($user, $data['payment_method_id'])) {
-                throw ValidationException::withMessages(['payment_method_id' => ['That card could not be used. Please add it again.']]);
+                throw StripeErrors::exception('card_unusable');
             }
             $methodType = $this->stripe->paymentMethodType($data['payment_method_id']);
         }
@@ -101,7 +102,7 @@ class BookingCheckout
             $lockedIds = array_merge([$property->id], $property->linkedPropertyIds());
             Property::whereIn('id', $lockedIds)->orderBy('id')->lockForUpdate()->get(['id']);
 
-            $quote = $this->quote->for($property, $checkIn, $checkOut, $guests, $data['discount_code'] ?? null);
+            $quote = $this->quote->for($property, $checkIn, $checkOut, $guests, $data['discount_code'] ?? null, $user);
 
             if (! $quote['available']) {
                 throw ValidationException::withMessages(['check_in' => ['Those dates are no longer available.']])
@@ -112,9 +113,13 @@ class BookingCheckout
                 throw ValidationException::withMessages(['discount_code' => [$quote['discount_error']]]);
             }
 
+            if (! $isApplication && $quote['due_now'] > 0 && $quote['due_now'] < Quote::SMALLEST_PAYMENT) {
+                throw StripeErrors::exception('amount_too_small');
+            }
+
             // A bank account (ACH) only where the listing takes it.
             if ($methodType === 'us_bank_account' && ! $quote['payment_options']['ach']) {
-                throw ValidationException::withMessages(['payment_method_id' => ['Please pay with a card.']]);
+                throw StripeErrors::exception('card_only');
             }
 
             $booking = Booking::create([
@@ -181,10 +186,14 @@ class BookingCheckout
         } catch (\Throwable $e) {
             Log::error('Could not create the Stripe invoice for a booking', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
             $booking->update(['status' => Booking::STATUS_EXPIRED, 'expires_at' => now()]);
-            $first->update(['status' => Payment::STATUS_FAILED, 'failure_message' => 'The payment could not be set up.']);
+            $first->update(['status' => Payment::STATUS_FAILED, 'failure_message' => $e->getMessage()]);
 
-            throw ValidationException::withMessages(['payment' => ['We could not set up the payment. Nothing was charged. Please try again.']])
-                ->status(502);
+            $discountProblem = StripeErrors::discountProblem($e);
+            if ($discountProblem) {
+                throw ValidationException::withMessages(['discount_code' => [$discountProblem]]);
+            }
+
+            throw StripeErrors::exception(StripeErrors::paymentCode($e, 'setup_failed'));
         }
 
         $first->update(['stripe_invoice_id' => $invoice['invoice_id']]);
@@ -204,7 +213,7 @@ class BookingCheckout
                 Log::warning('A bank payment could not be started', ['booking' => $booking->reference, 'error' => $e->getMessage()]);
                 $this->release($booking->fresh());
 
-                throw ValidationException::withMessages(['payment' => ['Your bank account could not be charged. Nothing was taken. Please try another way to pay.']])->status(402);
+                throw StripeErrors::exception(StripeErrors::paymentCode($e, 'bank_failed'), 402);
             }
 
             $this->firstPaid($booking->fresh(), $first->fresh(), null, $status === 'paid' ? Payment::STATUS_PAID : Payment::STATUS_PROCESSING);

@@ -14,6 +14,7 @@ use App\Services\OutstandingPayment;
 use App\Services\Quote;
 use App\Services\Reviews;
 use App\Services\StripeBilling;
+use App\Support\StripeErrors;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -61,11 +62,15 @@ class GuestBookingsController extends Controller
         try {
             $result = $stripe->saveCard(Auth::user(), $validated['payment_method_id']);
         } catch (\Stripe\Exception\CardException $e) {
-            throw ValidationException::withMessages(['payment_method_id' => [$e->getMessage()]]);
+            throw StripeErrors::exception(StripeErrors::paymentCode($e, 'card_not_saved'));
+        } catch (\Stripe\Exception\ApiErrorException $e) {
+            report($e);
+
+            throw StripeErrors::exception(StripeErrors::paymentCode($e, 'card_not_saved'));
         }
 
         if (! in_array($result['status'], ['succeeded', 'requires_action', 'processing'], true)) {
-            throw ValidationException::withMessages(['payment_method_id' => ['That card could not be saved. Please try another card.']]);
+            throw StripeErrors::exception('card_not_saved');
         }
 
         return response()->json([
@@ -307,11 +312,11 @@ class GuestBookingsController extends Controller
             abort(422, __('messages.outstanding.not_open'));
         }
         if (! $stripe->ownsCard($booking->user, $validated['payment_method_id'])) {
-            throw ValidationException::withMessages(['payment_method_id' => ['That card could not be used. Please add it again.']]);
+            throw StripeErrors::exception('card_unusable');
         }
         $type = $stripe->paymentMethodType($validated['payment_method_id']);
         if ($type === 'us_bank_account' && ! $candidates->options($booking)['ach']) {
-            throw ValidationException::withMessages(['payment_method_id' => ['Please pay with a card.']]);
+            throw StripeErrors::exception('card_only');
         }
 
         $booking->update(['stripe_payment_method_id' => $validated['payment_method_id'], 'payment_method_type' => $type]);

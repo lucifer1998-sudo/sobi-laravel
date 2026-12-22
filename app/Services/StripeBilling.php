@@ -5,8 +5,12 @@ namespace App\Services;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\User;
+use App\Support\StripeErrors;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Stripe\ApiRequestor;
+use Stripe\Exception\InvalidRequestException;
 use Stripe\HttpClient\CurlClient;
 use Stripe\StripeClient;
 
@@ -187,9 +191,10 @@ class StripeBilling
 
     /**
      * Builds, finalizes and returns the invoice for one payment of a booking.
-     * The promotion code goes on the first invoice, and on every later one when
-     * it is a percentage, matching how the quote priced it. The deposit is
-     * marked not discountable, so Stripe never takes money off it.
+     * A discount goes on as the guest's promotion code where Stripe takes it,
+     * so the use counts in the client's dashboard, and otherwise as a coupon
+     * for the amount the guest was quoted. The deposit is marked not
+     * discountable, so Stripe never takes money off it.
      *
      * Returns the invoice id and the client secret the browser confirms the
      * payment with (3D Secure happens there).
@@ -197,6 +202,65 @@ class StripeBilling
      * @return array{invoice_id: string, client_secret: ?string, status: string}
      */
     public function invoiceFor(Booking $booking, Payment $payment, bool $applyDiscount): array
+    {
+        if (! $applyDiscount || ! $booking->stripe_promotion_code_id) {
+            return $this->createInvoice($booking, $payment, null);
+        }
+
+        if ($booking->price_breakdown['discount']['own_coupon'] ?? false) {
+            return $this->createInvoiceWithCoupon($booking, $payment);
+        }
+
+        try {
+            return $this->createInvoice($booking, $payment, ['promotion_code' => $booking->stripe_promotion_code_id]);
+        } catch (InvalidRequestException $e) {
+            // At checkout the guest is told why the code can't be used. Once
+            // booked or approved, the price is agreed: a code for one use or
+            // for first bookings is refused on the second payment, and one may
+            // have expired since, but the guest still gets their discount.
+            if ($booking->status === Booking::STATUS_AWAITING_PAYMENT || StripeErrors::discountProblem($e) === null) {
+                throw $e;
+            }
+
+            return $this->createInvoiceWithCoupon($booking, $payment);
+        }
+    }
+
+    /**
+     * Takes the quoted discount off with a coupon made for this one invoice.
+     * It is deleted afterwards, which leaves the invoice as it is.
+     */
+    private function createInvoiceWithCoupon(Booking $booking, Payment $payment): array
+    {
+        if ($payment->discount <= 0) {
+            return $this->createInvoice($booking, $payment, null);
+        }
+
+        $code = $booking->price_breakdown['discount']['code'] ?? '';
+        $coupon = $this->stripe()->coupons->create([
+            'amount_off' => $payment->discount,
+            'currency' => strtolower($booking->currency ?: 'USD'),
+            'duration' => 'once',
+            'max_redemptions' => 1,
+            // Stripe allows 40 characters.
+            'name' => Str::limit(trim("Discount code {$code}"), 40, ''),
+        ]);
+
+        try {
+            return $this->createInvoice($booking, $payment, ['coupon' => $coupon->id]);
+        } finally {
+            try {
+                $this->stripe()->coupons->delete($coupon->id);
+            } catch (\Throwable $e) {
+                Log::warning('Could not delete a used coupon', ['coupon' => $coupon->id, 'error' => $e->getMessage()]);
+            }
+        }
+    }
+
+    /**
+     * @param  array{promotion_code?: string, coupon?: string}|null  $discount
+     */
+    private function createInvoice(Booking $booking, Payment $payment, ?array $discount): array
     {
         $stripe = $this->stripe();
         $customerId = $booking->user->stripe_customer_id;
@@ -217,13 +281,13 @@ class StripeBilling
             ],
         ];
 
-        if ($applyDiscount && $booking->stripe_promotion_code_id) {
-            $params['discounts'] = [['promotion_code' => $booking->stripe_promotion_code_id]];
+        if ($discount) {
+            $params['discounts'] = [$discount];
         }
 
         $invoice = $stripe->invoices->create($params);
 
-        foreach ($this->invoiceLines($payment->items ?? [], isset($params['discounts'])) as $item) {
+        foreach ($this->invoiceLines($payment->items ?? [], $discount !== null) as $item) {
             $stripe->invoiceItems->create([
                 'customer' => $customerId,
                 'invoice' => $invoice->id,

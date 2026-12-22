@@ -2,11 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\Booking;
 use App\Models\CalendarDay;
+use App\Models\Payment;
 use App\Models\Property;
 use App\Models\PropertyBookingSettings;
 use App\Models\PropertyTax;
 use App\Models\Setting;
+use App\Models\User;
 use Illuminate\Support\Carbon;
 
 /**
@@ -34,6 +37,9 @@ use Illuminate\Support\Carbon;
  */
 class Quote
 {
+    /** In cents. */
+    public const SMALLEST_PAYMENT = 50;
+
     public function __construct(
         private Availability $availability,
         private StripePromotions $promotions,
@@ -42,7 +48,7 @@ class Quote
     /**
      * @param  array{adults: int, children: int, infants: int, pets: int}  $guests
      */
-    public function for(Property $property, Carbon $checkIn, Carbon $checkOut, array $guests, ?string $discountCode = null): array
+    public function for(Property $property, Carbon $checkIn, Carbon $checkOut, array $guests, ?string $discountCode = null, ?User $user = null): array
     {
         $checkIn = $checkIn->copy()->startOfDay();
         $checkOut = $checkOut->copy()->startOfDay();
@@ -96,11 +102,20 @@ class Quote
 
         $discount = null;
         $discountError = null;
+        $discountMinimum = null;
+        $fullPayments = $payments;
         if ($discountCode !== null && trim($discountCode) !== '') {
-            [$discount, $discountError] = $this->applyDiscount(trim($discountCode), $payments, $lines, $property, $currency);
+            [$discount, $discountError, $discountMinimum] = $this->applyDiscount(trim($discountCode), $payments, $lines, $property, $currency, $user);
         }
 
         $taxes = $this->addTaxes($payments, $taxRule, $property);
+
+        if ($discount && $this->hasPaymentTooSmall($payments)) {
+            $discount = null;
+            $discountError = 'amount_too_small';
+            $payments = $fullPayments;
+            $taxes = $this->addTaxes($payments, $taxRule, $property);
+        }
         $taxTotal = 0;
         foreach ($taxes as $tax) {
             $taxTotal += $tax['amount'];
@@ -124,6 +139,8 @@ class Quote
             'subtotal' => $subtotal,
             'discount' => $discount,
             'discount_error' => $discountError,
+            // The least a stay has to cost for the code, when that is the problem.
+            'discount_minimum' => $discountMinimum,
             // The taxes as guests see them, one line per kind and place, with
             // what each adds up to over all the payments.
             'taxes' => $taxes,
@@ -704,40 +721,56 @@ class Quote
      * Checks the code against Stripe and takes it off the payments. Returns
      * [discount, null] or [null, reason code].
      */
-    private function applyDiscount(string $code, array &$payments, array $lines, Property $property, string $currency): array
+    private function applyDiscount(string $code, array &$payments, array $lines, Property $property, string $currency, ?User $user): array
     {
         try {
             $promotion = $this->promotions->find($code);
         } catch (\RuntimeException $e) {
-            return [null, 'check_failed'];
+            return [null, 'check_failed', null];
         }
 
         if (! $promotion) {
-            return [null, 'not_found'];
+            return [null, 'not_found', null];
         }
 
         $coupon = $promotion['coupon'];
 
-        if (($coupon['valid'] ?? true) === false
-            || ($promotion['expires_at'] && $promotion['expires_at'] < now()->timestamp)
+        // Sobi charges a code with a minimum amount as a coupon of its own,
+        // because Stripe refuses those codes on an invoice built line by line.
+        $minimum = $promotion['restrictions']['minimum_amount'] ?? null;
+        $ownCoupon = (bool) $minimum;
+
+        if (($promotion['expires_at'] && $promotion['expires_at'] < now()->timestamp)
             || (! empty($coupon['redeem_by']) && $coupon['redeem_by'] < now()->timestamp)) {
-            return [null, 'expired'];
+            return [null, 'expired', null];
         }
 
-        if ($promotion['max_redemptions'] && $promotion['times_redeemed'] >= $promotion['max_redemptions']) {
-            return [null, 'used_up'];
+        if ($this->isUsedUp($promotion)) {
+            // Stripe counts a use as soon as there is an invoice, even when the
+            // card is then declined. That guest can still use their code.
+            if (! $this->lastTryWasUnpaid($promotion['id'], $user)) {
+                return [null, 'used_up', null];
+            }
+            $ownCoupon = true;
+        } elseif (($promotion['active'] ?? true) === false || ($coupon['valid'] ?? true) === false) {
+            return [null, 'inactive', null];
         }
 
         // Coupons can be limited to listings with "property_ids" in their
         // Stripe metadata, comma separated. Stripe itself knows nothing of listings.
         $allowedProperties = trim((string) ($coupon['metadata']['property_ids'] ?? ''));
         if ($allowedProperties !== '' && ! in_array($property->id, array_map('trim', explode(',', $allowedProperties)), true)) {
-            return [null, 'not_for_listing'];
+            return [null, 'not_for_listing', null];
         }
 
-        // "First-time customers only" and customer-specific codes can't be
-        // judged before the guest has signed in and paid; Stripe enforces
-        // them when the payment is charged.
+        // These two depend on who is booking. A visitor who hasn't signed in
+        // yet hears about them at checkout.
+        if ($user && ! empty($promotion['customer']) && $promotion['customer'] !== $user->stripe_customer_id) {
+            return [null, 'not_for_you', null];
+        }
+        if ($user && ! empty($promotion['restrictions']['first_time_transaction']) && $this->hasPaidBefore($user)) {
+            return [null, 'first_booking_only', null];
+        }
 
         $discountableTotal = 0;
         foreach ($lines as $line) {
@@ -746,10 +779,9 @@ class Quote
             }
         }
 
-        $minimum = $promotion['restrictions']['minimum_amount'] ?? null;
         $minimumCurrency = strtoupper((string) ($promotion['restrictions']['minimum_amount_currency'] ?? $currency));
         if ($minimum && $minimumCurrency === strtoupper($currency) && $discountableTotal < $minimum) {
-            return [null, 'minimum_amount'];
+            return [null, 'minimum_amount', $minimum];
         }
 
         $discountTotal = 0;
@@ -763,7 +795,7 @@ class Quote
             }
         } elseif (! empty($coupon['amount_off'])) {
             if (strtoupper((string) ($coupon['currency'] ?? '')) !== strtoupper($currency)) {
-                return [null, 'wrong_currency'];
+                return [null, 'wrong_currency', null];
             }
             // A fixed amount comes off the first payment that has rent in it:
             // on a long stay that is the move-in payment, not the application fee.
@@ -779,7 +811,7 @@ class Quote
             $payments[$target]['amount'] -= $cut;
             $discountTotal = $cut;
         } else {
-            return [null, 'not_found'];
+            return [null, 'not_found', null];
         }
 
         return [[
@@ -789,6 +821,75 @@ class Quote
             'percent_off' => $coupon['percent_off'] ?? null,
             'amount_off' => $coupon['amount_off'] ?? null,
             'amount' => $discountTotal,
-        ], null];
+            'own_coupon' => $ownCoupon,
+        ], null, null];
+    }
+
+    private function isUsedUp(array $promotion): bool
+    {
+        // Stripe never sees the uses of a code with a minimum amount, so
+        // Sobi's own bookings are counted for those.
+        $uses = 0;
+        if (! empty($promotion['restrictions']['minimum_amount'])) {
+            $uses = Booking::where('stripe_promotion_code_id', $promotion['id'])
+                ->whereHas('payments', fn ($payments) => $payments->whereIn('status', [Payment::STATUS_PAID, Payment::STATUS_PROCESSING]))
+                ->count();
+        }
+
+        $limits = [
+            [$promotion['max_redemptions'], $promotion['times_redeemed']],
+            [$promotion['coupon']['max_redemptions'] ?? null, $promotion['coupon']['times_redeemed'] ?? 0],
+        ];
+        foreach ($limits as [$limit, $redeemed]) {
+            if ($limit && $redeemed + $uses >= $limit) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether this guest's latest booking with the code got as far as an
+     * invoice and was never paid. Only the latest counts, so one declined
+     * card can't be turned into several discounted stays.
+     */
+    private function lastTryWasUnpaid(string $promotionId, ?User $user): bool
+    {
+        if (! $user) {
+            return false;
+        }
+
+        $first = Booking::where('user_id', $user->id)
+            ->where('stripe_promotion_code_id', $promotionId)
+            ->latest('id')
+            ->first()
+            ?->payments()->where('sequence', 1)->first();
+
+        return $first !== null
+            && $first->stripe_invoice_id !== null
+            && in_array($first->status, [Payment::STATUS_PENDING, Payment::STATUS_FAILED, Payment::STATUS_CANCELLED], true);
+    }
+
+    private function hasPaidBefore(User $user): bool
+    {
+        return Payment::whereIn('status', [Payment::STATUS_PAID, Payment::STATUS_PROCESSING])
+            ->whereHas('booking', fn ($bookings) => $bookings->where('user_id', $user->id))
+            ->exists();
+    }
+
+    /**
+     * Stripe doesn't charge less than 50 cents. It would mark the invoice
+     * paid, take nothing and add the amount to the guest's next one.
+     */
+    private function hasPaymentTooSmall(array $payments): bool
+    {
+        foreach ($payments as $payment) {
+            if ($payment['amount'] > 0 && $payment['amount'] < self::SMALLEST_PAYMENT) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

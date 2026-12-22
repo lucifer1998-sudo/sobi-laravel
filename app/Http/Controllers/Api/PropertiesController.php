@@ -292,6 +292,8 @@ class PropertiesController extends Controller
                 'pets' => (int) ($validated['pets'] ?? 0),
             ],
             $validated['discount_code'] ?? null,
+            // Open to visitors, but some codes depend on who is booking.
+            Auth::guard('sanctum')->user(),
         )));
     }
 
