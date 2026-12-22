@@ -8,6 +8,7 @@ use App\Models\Payment;
 use App\Models\Property;
 use App\Models\Setting;
 use App\Models\User;
+use App\Support\QueueNow;
 use App\Support\StripeErrors;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -288,7 +289,7 @@ class BookingCheckout
             ]);
         });
 
-        CreateHospitableReservation::dispatch($booking->id);
+        QueueNow::dispatch(new CreateHospitableReservation($booking->id));
         $this->verification->sendRequest($booking->fresh());
 
         // A card the guest didn't ask to keep is removed once nothing more

@@ -11,6 +11,7 @@ use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\Property;
 use App\Models\Setting;
+use App\Support\QueueNow;
 use App\Support\StaffEmails;
 use App\Support\StripeErrors;
 use Illuminate\Support\Facades\DB;
@@ -384,7 +385,7 @@ class CandidatePayment
         });
 
         if ($result === 'booked') {
-            CreateHospitableReservation::dispatch($booking->id);
+            QueueNow::dispatch(new CreateHospitableReservation($booking->id));
             $this->tellGuest($booking, new BookingConfirmed($booking->loadMissing('property'), $payment->fresh()));
             $this->tellStaff($booking, StaffBookingAlert::MOVE_IN_PAID, $payment);
         } elseif ($result === 'taken') {

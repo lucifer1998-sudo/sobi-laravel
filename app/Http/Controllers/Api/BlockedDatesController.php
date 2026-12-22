@@ -10,6 +10,7 @@ use App\Models\Booking;
 use App\Models\CalendarDay;
 use App\Models\Property;
 use App\Services\HospitableWriter;
+use App\Support\QueueNow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -70,7 +71,7 @@ class BlockedDatesController extends Controller
             'hospitable_sync_status' => 'pending',
         ]);
 
-        PushBlockToHospitable::dispatch($property->id, $range[0], $range[1], false, $block->id, $this->hospitableNote($block));
+        QueueNow::dispatch(new PushBlockToHospitable($property->id, $range[0], $range[1], false, $block->id, $this->hospitableNote($block)));
 
         return response()->json($this->blockRow($block->fresh()), 201);
     }
@@ -153,7 +154,7 @@ class BlockedDatesController extends Controller
 
         // Only reopen nights on Hospitable that this block closed there.
         if ($wasSynced) {
-            PushBlockToHospitable::dispatch($id, $startDate, $endDate, true);
+            QueueNow::dispatch(new PushBlockToHospitable($id, $startDate, $endDate, true));
         }
 
         return response()->json(['deleted' => true]);

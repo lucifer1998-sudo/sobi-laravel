@@ -10,6 +10,7 @@ use App\Mail\Bookings\StaffBookingAlert;
 use App\Models\Booking;
 use App\Models\Payment;
 use App\Models\Setting;
+use App\Support\QueueNow;
 use App\Support\StaffEmails;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -49,7 +50,7 @@ class BookingLifecycle
             ]);
             $booking->payments()->where('status', Payment::STATUS_SCHEDULED)->update(['status' => Payment::STATUS_CANCELLED]);
 
-            CancelHospitableReservation::dispatch($booking->id);
+            QueueNow::dispatch(new CancelHospitableReservation($booking->id));
 
             $this->tellGuest($booking, new BookingLapsed($booking->loadMissing('property')));
             $this->tellStaff($booking, StaffBookingAlert::REFUND_DUE);

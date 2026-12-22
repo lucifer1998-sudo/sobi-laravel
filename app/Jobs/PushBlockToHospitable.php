@@ -48,6 +48,12 @@ class PushBlockToHospitable implements ShouldQueue
         if ($result['ok']) {
             RefreshHospitableCalendar::afterChange($this->propertyId, $this->startDate, $this->endDate);
         }
+        // Tried again whether the nights are being closed or reopened. A refusal
+        // (4xx) stays a refusal, e.g. a listing restricted in Hospitable.
+        if ($result['sent'] && ! $result['ok'] && ($result['status'] >= 500 || $result['status'] === 429)) {
+            $this->release(120);
+        }
+
         $block = $this->blockId ? BlockedDate::find($this->blockId) : null;
 
         if (! $block) {

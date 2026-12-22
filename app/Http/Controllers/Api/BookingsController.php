@@ -19,6 +19,7 @@ use App\Services\CandidatePayment;
 use App\Services\ConditionStatements;
 use App\Services\HospitableCalendar;
 use App\Services\HospitableWriter;
+use App\Support\QueueNow;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -307,7 +308,7 @@ class BookingsController extends Controller
             'hospitable_sync_status' => 'pending',
         ]);
 
-        CreateHospitableReservation::dispatch($booking->id);
+        QueueNow::dispatch(new CreateHospitableReservation($booking->id));
 
         return response()->json($this->detail($booking->fresh(['property'])), 201);
     }
@@ -445,7 +446,7 @@ class BookingsController extends Controller
         $booking->save();
 
         if ($booking->status === Booking::STATUS_CANCELLED) {
-            CancelHospitableReservation::dispatch($booking->id);
+            QueueNow::dispatch(new CancelHospitableReservation($booking->id));
         }
 
         return response()->json($this->detail($booking->fresh(['property'])));

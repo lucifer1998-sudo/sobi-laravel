@@ -15,8 +15,10 @@ Schedule::command('hospitable:sync-taxes')->dailyAt('03:00')->withoutOverlapping
 Schedule::command('hospitable:sync-reviews --all')->dailyAt('04:00')->withoutOverlapping();
 
 // Works the queue (webhooks and other background jobs) from cron alone, so
-// no long-running worker has to be kept alive on the server.
-Schedule::command('queue:work --stop-when-empty --max-time=50')->everyMinute()->withoutOverlapping();
+// no long-running worker has to be kept alive on the server. The lock lasts 5
+// minutes: with the default of 24 hours, a worker the host killed kept every
+// later one from starting for a day.
+Schedule::command('queue:work --stop-when-empty --max-time=50')->everyMinute()->withoutOverlapping(5);
 Schedule::command('bookings:expire-abandoned')->everyFiveMinutes()->withoutOverlapping();
 Schedule::command('bookings:expire-unverified')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('bookings:lapse-approvals')->everyFifteenMinutes()->withoutOverlapping();
