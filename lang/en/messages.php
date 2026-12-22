@@ -13,6 +13,7 @@
 return [
 
     'lead_received' => 'Our team has received your message and will be in touch with you shortly.',
+    'recaptcha_failed' => 'We couldn\'t confirm you\'re not a robot. Please try again, and if it keeps happening, refresh the page or turn off any ad blocker.',
 
     'application_received' => 'Your application is in. Upload your documents to finish up.',
     'documents_uploaded' => ':count document uploaded.|:count documents uploaded.',

@@ -7,6 +7,7 @@ use App\Mail\NewRentalApplication;
 use App\Models\Booking;
 use App\Models\RentalApplication;
 use App\Models\RentalApplicationDocument;
+use App\Rules\Recaptcha;
 use App\Support\StaffEmails;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,7 +44,11 @@ class RentalApplicationsController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
-        $validated = $request->validate($this->rules());
+        // Only here: the booking route below is reached by a signed link, so it has no bots to stop.
+        $validated = $request->validate([
+            ...$this->rules(),
+            'recaptcha_token' => [new Recaptcha('application')],
+        ]);
 
         return $this->createApplication($validated);
     }
@@ -364,7 +369,7 @@ class RentalApplicationsController extends Controller
     protected function applicationAttributes(array $validated): array
     {
         $attributes = collect($validated)
-            ->except(['signature', 'agreed', 'kids', 'pets', 'income_sources'])
+            ->except(['signature', 'agreed', 'kids', 'pets', 'income_sources', 'recaptcha_token'])
             ->all();
 
         $attributes['agreed_at'] = now();

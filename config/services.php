@@ -35,6 +35,15 @@ return [
         ],
     ],
 
+    // reCAPTCHA v3 on the public forms. With no secret key the check is skipped,
+    // which is how local setups and the tests run.
+    'recaptcha' => [
+        'site_key' => env('RECAPTCHA_SITE_KEY'),
+        'secret_key' => env('RECAPTCHA_SECRET_KEY'),
+        // Google scores each request from 0.0 (a bot) to 1.0 (a person).
+        'min_score' => (float) env('RECAPTCHA_MIN_SCORE', 0.5),
+    ],
+
     'hospitable' => [
         'api_url' => env('HOSPITABLE_API_URL'),
         'api_key' => env('HOSPITABLE_API_KEY'),

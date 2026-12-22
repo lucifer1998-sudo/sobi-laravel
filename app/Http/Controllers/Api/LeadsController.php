@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Mail\LeadReceived;
 use App\Mail\NewLead;
 use App\Models\Lead;
+use App\Rules\Recaptcha;
 use App\Support\StaffEmails;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,7 +30,9 @@ class LeadsController extends Controller
             'phone' => ['required', 'string', 'max:30'],
             'message' => ['nullable', 'string', 'max:5000'],
             'source' => ['required', 'string', 'max:64'],
+            'recaptcha_token' => [new Recaptcha('lead')],
         ]);
+        unset($validated['recaptcha_token']);
 
         $lead = Lead::create($validated);
 

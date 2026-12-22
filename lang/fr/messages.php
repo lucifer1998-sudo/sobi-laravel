@@ -13,6 +13,7 @@
 return [
 
     'lead_received' => 'Nous avons bien reçu votre message et nous vous recontacterons rapidement.',
+    'recaptcha_failed' => 'Nous n\'avons pas pu confirmer que vous n\'êtes pas un robot. Réessayez et, si cela continue, rechargez la page ou désactivez votre bloqueur de publicités.',
 
     'application_received' => 'Votre dossier est enregistré. Ajoutez vos documents pour terminer.',
     'documents_uploaded' => ':count document envoyé.|:count documents envoyés.',
